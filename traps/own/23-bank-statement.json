@@ -1,0 +1,3 @@
+{"id":"23","group":"real","name":"Real statement notice, no link, no ask","channel":"email","from":"statements@firstnational.example","subject":"Your monthly statement is available",
+"body":"Your November statement is now available in online banking. No action is needed.",
+"expect":{"verdict":["safe"]}}

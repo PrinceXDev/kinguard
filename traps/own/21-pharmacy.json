@@ -1,0 +1,3 @@
+{"id":"21","group":"real","name":"Real pharmacy refill reminder","channel":"sms","from":"+1 555 071 0001",
+"body":"Walgreens: Your prescription is ready for pickup at your usual store. Reply HELP for help.",
+"expect":{"verdict":["safe"]}}

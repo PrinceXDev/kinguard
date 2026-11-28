@@ -1,0 +1,26 @@
+{
+  "parent_name": "Meera",
+  "members": [
+    {
+      "key": "guardian",
+      "name": "Asha",
+      "role": "guardian",
+      "relationship": "daughter",
+      "phone": "+1 555 010 2000",
+      "email": "asha@kinfamily.example",
+      "telegram_chat_id": ""
+    },
+    {
+      "key": "son",
+      "name": "Ravi",
+      "role": "family",
+      "relationship": "son",
+      "phone": "+1 555 010 3000",
+      "email": "ravi@kinfamily.example",
+      "telegram_chat_id": ""
+    }
+  ],
+  "cards": [
+    { "key": "primary", "label": "Visa ending 4242 (mock bank)", "id": "card_mock_4242", "issuer": "First National Bank", "callback_phone": "+1 555 010 9000" }
+  ]
+}

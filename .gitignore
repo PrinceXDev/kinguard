@@ -1,0 +1,26 @@
+# secrets and local state
+.env
+.env.*
+!.env.example
+data/
+bin/
+*.exe
+# A soak run keeps its own database and ed25519 signing key in its workspace.
+# The default workspace is under data/ (already ignored); this covers the older
+# traces/soak location and anything pointed there by KG_SOAK_DIR. Only the
+# soak *report* (traces/soak-<date>.md) belongs in the repo.
+traces/soak/
+traces/soak*/
+!traces/soak-*.md
+
+# web
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

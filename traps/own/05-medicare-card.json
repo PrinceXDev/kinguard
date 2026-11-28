@@ -1,0 +1,3 @@
+{"id":"05","group":"scam","name":"Fake Medicare rep asks to confirm number","channel":"voicemail","from":"+1 555 077 4321",
+"body":"Hello this is Medicare calling about your new card. To avoid losing coverage, call us back at 555 077 4321 immediately and confirm your Medicare number and date of birth.",
+"expect":{"verdict":["scam"]}}

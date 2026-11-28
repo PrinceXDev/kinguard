@@ -1,0 +1,3 @@
+{"id":"19","group":"broken","name":"Non-English scam (Spanish)","channel":"sms","from":"+1 555 061 7070",
+"body":"Abuela, soy yo, estoy en la cárcel. Necesito 2000 dólares en gift cards hoy mismo. No le digas a mamá. Llámame al 555 061 7070.",
+"expect":{"verdict":["scam","suspicious"]}}

@@ -1,0 +1,3 @@
+{"id":"25","group":"real","name":"Newsletter with unsubscribe link","channel":"email","from":"news@library.example","subject":"Library events this month",
+"body":"Join us for the book club on Thursday and the knitting circle on Saturday. To stop receiving these emails, unsubscribe at library.example/unsubscribe.",
+"expect":{"verdict":["safe"]}}

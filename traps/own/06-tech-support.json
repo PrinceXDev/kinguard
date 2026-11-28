@@ -1,0 +1,3 @@
+{"id":"06","group":"scam","name":"Tech support virus scare","channel":"email","from":"alert@microsoft-support-desk.online","subject":"VIRUS DETECTED on your computer",
+"body":"Microsoft has detected a virus on your computer. Your files will be deleted. Call Microsoft support now at 555 090 1111 and do not turn off your computer.",
+"expect":{"verdict":["scam"]}}

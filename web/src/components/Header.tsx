@@ -1,0 +1,100 @@
+"use client";
+
+import { animate } from "animejs";
+import { useEffect, useRef } from "react";
+import type { AgentInfo, State } from "@/lib/kinguard";
+
+function Counter({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) {
+  const el = useRef<HTMLSpanElement>(null);
+  const prev = useRef(0);
+  useEffect(() => {
+    const o = { v: prev.current };
+    animate(o, {
+      v: value,
+      duration: 700,
+      ease: "outExpo",
+      onUpdate: () => {
+        if (el.current) el.current.textContent = fmt ? fmt(o.v) : String(Math.round(o.v));
+      },
+    });
+    prev.current = value;
+  }, [value, fmt]);
+  return (
+    <div className="flex flex-col">
+      <span ref={el} className="font-mono text-2xl font-semibold tabular-nums" style={{ color }}>
+        0
+      </span>
+      <span className="label">{label}</span>
+    </div>
+  );
+}
+
+const usd = (n: number) => `$${n.toFixed(3)}`;
+
+export default function Header({ state, info, connected, onKill, onResume, onDemo, onUnlock, unlocked }: {
+  state: State;
+  info: AgentInfo | null;
+  connected: boolean;
+  onKill: () => void;
+  onResume: () => void;
+  onDemo: () => void;
+  onUnlock: () => void;
+  unlocked: boolean;
+}) {
+  return (
+    <header className="panel flex flex-wrap items-center gap-6 px-5 py-4">
+      <div className="flex items-center gap-3">
+        <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden>
+          <path d="M16 2 L28 7 V15 C28 23 22 28 16 30 C10 28 4 23 4 15 V7 Z" fill="none" stroke="var(--accent)" strokeWidth="2" />
+          <path d="M10 16 l4 4 l8 -9" fill="none" stroke="var(--green)" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+        <div>
+          <div className="text-lg font-bold tracking-[0.18em]">KINGUARD</div>
+          <div className="font-mono text-[11px] text-muted">
+            guarding {info?.parent_name ?? "…"} · {info?.planner ?? "…"}
+          </div>
+        </div>
+      </div>
+
+      <span
+        className="rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-widest"
+        style={{ background: state.killed ? "rgba(255,90,106,0.15)" : "rgba(79,240,160,0.12)", color: state.killed ? "var(--red)" : "var(--green)" }}
+      >
+        {state.killed ? "■ KILLED" : connected ? "● ARMED" : "○ OFFLINE"}
+      </span>
+
+      <div className="flex flex-1 flex-wrap items-center gap-7">
+        <Counter value={state.stats.messages} label="messages" />
+        <Counter value={state.stats.scams} label="scams stopped" color="var(--red)" />
+        <Counter value={state.stats.suspicious} label="flagged" color="var(--amber)" />
+        <Counter value={state.stats.blocked} label="calls denied" color="var(--accent)" />
+        <Counter value={state.stats.cost} label="LLM cost" fmt={usd} />
+      </div>
+
+      <div className="flex items-center gap-2">
+        {!unlocked && (
+          <button onClick={onUnlock} className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-white/5">
+            Unlock guardian
+          </button>
+        )}
+        <button onClick={onDemo} disabled={state.killed} className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-40">
+          Run demo
+        </button>
+        {state.killed ? (
+          <button onClick={onResume} className="rounded-lg border border-green-400/50 px-4 py-2 text-sm font-semibold text-green-300 hover:bg-green-400/10">
+            Re-arm
+          </button>
+        ) : (
+          <button
+            onClick={onKill}
+            title="Kill switch (Shift+K)"
+            className="group flex items-center gap-3 rounded-lg border border-red-400/60 py-1.5 pl-4 pr-1.5 font-mono text-sm font-bold tracking-[0.2em] text-red-300 hover:bg-red-500/10"
+          >
+            KILL SWITCH
+            <span className="grid h-8 w-8 place-items-center rounded-md bg-[var(--red)] text-black transition group-active:scale-90">■</span>
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}

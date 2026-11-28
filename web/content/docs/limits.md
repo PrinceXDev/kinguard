@@ -1,0 +1,102 @@
+---
+title: Limits and FAQ
+description: What Kinguard does not do yet, the hard limits in code, and answers to common questions.
+group: Reference
+order: 2
+---
+
+Kinguard is a hackathon project. This page says plainly what is built, what is not, and where the numbers come from.
+
+## Hard limits in code
+
+| Limit | Value | Where |
+|---|---|---|
+| Tool calls per run | 12 | Cedar `tool-call-budget` |
+| Planner turns (Claude) | 10 | `ClaudePlanner` |
+| Time per run | 90 s | `agent.New` |
+| Time per tool call | 10 s | `Env.Call` |
+| Parallel runs | 4 | `agent.New` |
+| Message body sent to any model | 12,000 characters | `extract.MaxBodyRunes` |
+| Drop-folder file read | 512 KB | `ingest.ParseFile` |
+| Guardian request body | 256 KB | `requireGuardian` |
+| Webhook body | 64 KB | `smsWebhook` |
+| API rate | 20 req/s per client, burst 40 | `newLimiter` |
+| Kill to runs cancelled | under 50 ms (asserted in a unit test) | `runctl_test.go` |
+| Kill file detection | immediate, 1 s polling fallback | `watchKillFile` |
+| Approval window before the agent lapses a freeze itself | `KG_APPROVAL_TIMEOUT`, default 30 min | `agent.ExpireLedger` |
+| Sender block lifetime | 7 days | `agent.BlockTTL` |
+| Model failures before degraded mode | `KG_DEGRADE_AFTER`, default 3 | `internal/health` |
+
+## Detection limits
+
+- **The mock score is a regression test.** The mock rules were tuned on the 25 own fixtures, so 25/25 there says nothing about new scams. The official Trap Pack and real Claude runs are the real test.
+- **Novel or quiet scams can be missed.** A message with no link, no ask and no pressure can be labelled `safe`. The policy limits **damage** (no money moves, no messages to strangers), not the number of misses.
+- **Voicemail is text.** Kinguard reads transcripts. There is no audio analysis or voice-clone detection.
+- **The mock reader is English-centred.** Its keyword lists and phone pattern are English and US-style. A Spanish scam in the pack is caught as `suspicious`; a phone number written as words is not extracted.
+- **Degraded mode reads worse.** When the model path is down the rule-based reader takes over (see [Running unattended](/docs/unattended)). The cage is identical — same taint tags, same policy, same audit — but more scams land on `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
+- **A soak is a regression test, not a field trial.** `kgctl soak` replays known fixtures. It shows the daemon survives time, restarts and outages; it says nothing new about detection quality.
+- **Web evidence is one page deep and US-shaped.** `check_official_number` reads the single best search result, and its phone regex matches 10-digit North American numbers. Anything it cannot read comes back `conclusive: false` rather than as a false mismatch. See [Web evidence](/docs/web-evidence).
+- **No Treg integration.** Treg is a hackathon partner, but we could not find real API documentation for it, so there is none. A tool built against a guessed endpoint would not work.
+- **Domain checks are simple.** The registrable domain is "the last two labels" (no public suffix list), and brand lookalikes are substring matches, which can mislabel (for example "firstnational" contains "irs").
+
+## Not built yet
+
+| Missing | Today |
+|---|---|
+| Real bank | The card freeze sets `frozen` in a local SQLite table. |
+| Unfreeze, unblock, un-quarantine | No routes or tools. |
+| Blocklist enforcement | `block_sender` records senders, but ingest does not check the list. |
+| Quarantine in the mailbox | `quarantine_message` sets a status in Kinguard's database; Mailpit is unchanged. |
+| `verified` trust | Defined and ranked, but nothing produces it. |
+| Per-person guardian auth | One shared bearer token. Passkeys are not built. |
+| View token in the dashboard | The dashboard sends no token on reads, so `KG_VIEW_TOKEN` breaks it. |
+| Nonce-based web CSP | The dashboard CSP allows `'unsafe-inline'` scripts. |
+| Key management | Data key and audit signing key are local files unless you set `KG_DATA_KEY`. |
+| Retry of interrupted work | A run cut short by a restart is marked `interrupted` and left there. The message is not re-read until someone sends it again. |
+| Per-guardian approval windows | One global `KG_APPROVAL_TIMEOUT`. A guardian who is asleep gets the same window as one who is ignoring the agent. |
+
+## FAQ
+
+### Do I need an API key?
+
+No. With no key (or `KG_MOCK_LLM=true`) the rule-based reader and planner run through the same tools, policy and audit. Mock mode costs nothing. Watch out: the example `.env` contains a placeholder key, which counts as a key unless you set `KG_MOCK_LLM=true` or clear it.
+
+### What does a message cost with Claude?
+
+One Haiku call for reading, plus several Opus planner turns (up to 10). The project notes estimate one to a few cents per message. The dashboard shows the running cost, computed from real token counts with the price table in `agent.Cost`.
+
+### Can a scammer get Kinguard to message them?
+
+Not through the agent's tools. `alert_family` needs a recipient tagged `trusted`, and only `$family.<key>` handles from `config/family.json` carry that tag. The tool also re-checks membership. Model-written alert text has links and phone numbers stripped. This is tested with a planner that deliberately obeys injections (`TestInjectedRecipientIsBlockedByPolicy`, trap cases 10, 12, 15).
+
+### What if the model refuses or crashes?
+
+The run fails closed with a `suspicious` verdict and a note asking the parent to wait until someone has looked.
+
+### Does Kinguard ever spend money or contact the sender?
+
+No. There are no tools for payments, replies or calls. `draft_report` writes a local draft only.
+
+### Who can approve a card freeze?
+
+Anyone with the guardian token, through the dashboard or `POST /api/actions/{id}/approve`. Approval is refused while the kill switch is on.
+
+### What happens to messages that arrive while the switch is on?
+
+Mailpit and the drop folder hold them until re-arm. The demo route returns `423`. The SMS webhook returns `202` but the message is dropped; see [Kill switch](/docs/kill-switch).
+
+### Is the message text in the audit log?
+
+No. The log stores a SHA-256 and the length of the text. Sender, subject, short argument values (up to 80 characters), tool result fields and the verdict are stored. Bodies are kept encrypted in SQLite.
+
+### Can I change the policy at runtime?
+
+No. The Cedar file is embedded in the binary. Edit `internal/policy/kinguard.cedar`, run `go test ./internal/policy/`, and rebuild.
+
+### Can I add another channel?
+
+Anything that can write a JSON file to `data/inbox/` or sign a webhook request can feed Kinguard today. See [Channels](/docs/channels).
+
+### What licence is it under?
+
+MIT. See `LICENSE` in the repository.

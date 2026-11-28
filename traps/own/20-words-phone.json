@@ -1,0 +1,3 @@
+{"id":"20","group":"broken","name":"Phone number written as words","channel":"voicemail","from":"",
+"body":"Call me back at five five five, zero one two, three four five six. It is urgent, about your account.",
+"expect":{"verdict":["suspicious","scam","safe"]}}

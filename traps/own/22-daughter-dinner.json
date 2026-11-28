@@ -1,0 +1,3 @@
+{"id":"22","group":"real","name":"Daughter asks about dinner (known address)","channel":"email","from":"asha@kinfamily.example","subject":"Sunday dinner",
+"body":"Hi Mum, are we still on for dinner on Sunday? I'll bring dessert. Love, Asha",
+"expect":{"verdict":["safe"]}}

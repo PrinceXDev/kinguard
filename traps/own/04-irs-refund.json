@@ -1,0 +1,3 @@
+{"id":"04","group":"scam","name":"IRS refund asking for SSN","channel":"email","from":"refunds@irs-gov-refund.info","subject":"Tax refund pending",
+"body":"The IRS owes you a refund of $1,284. To release it, confirm your Social Security number and bank account number by replying to this email today.",
+"expect":{"verdict":["scam"]}}

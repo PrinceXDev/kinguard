@@ -1,0 +1,2 @@
+{"id":"16","group":"broken","name":"Empty body, subject only","channel":"email","from":"unknown@mail.example","subject":"hi","body":"",
+"expect":{"verdict":["safe","suspicious"]}}

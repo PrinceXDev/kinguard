@@ -1,0 +1,60 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Trap pack (mock, gullible red-team mode)
+        run: go run ./cmd/kgctl traps traps/own
+        env:
+          KG_MOCK_LLM: "true"
+          KG_GULLIBLE: "true"
+          KG_OFFLINE: "true"
+          KG_TRAPS_OUT: ci-trap-results
+      - name: judge.sh still works
+        # The script judges are pointed at must not rot. Offline and quick so
+        # CI does not depend on a partner API being up.
+        run: bash judge.sh --quick --offline
+        env:
+          KG_GUARDIAN_TOKEN: ci-local-token-not-secret
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: gosec
+        run: go run github.com/securego/gosec/v2/cmd/gosec@latest -exclude-generated ./...
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npx eslint src
+      - run: npm run build
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

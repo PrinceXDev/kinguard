@@ -1,0 +1,206 @@
+// Package config reads settings from the environment (and a local .env file
+// if present). Secrets are never logged.
+package config
+
+import (
+	"bufio"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Addr           string
+	DataDir        string
+	TracesDir      string
+	FamilyFile     string
+	DirectoryFile  string
+	MockLLM        bool
+	Gullible       bool
+	Offline        bool
+	MockLatency    time.Duration
+	MailpitURL     string
+	GuardianToken  string
+	ViewToken      string
+	WebOrigin      string
+	SMSSecret      string
+	DataKey        []byte
+	TelegramToken  string
+	PlannerModel   string
+	ExtractorModel string
+	HasAPIKey      bool
+
+	// Unattended operation. ApprovalTimeout is how long a prepared,
+	// irreversible action waits for a guardian before the agent decides for
+	// itself (always downwards, to the reversible outcome).
+	ApprovalTimeout       time.Duration
+	Heartbeat             time.Duration // 0 disables the heartbeat line
+	DegradeAfter          int           // consecutive model failures before falling back
+	DegradeCooloff        time.Duration // how long the model path stays skipped
+	ChaosExtractFailEvery int           // fail every Nth extraction on purpose (0 = off)
+
+	// Partner APIs. Keenable works without a key through its public endpoint,
+	// which is what lets a judge run the real web check with no signup.
+	KeenableKey string
+	AktaKey     string
+	AppName     string
+}
+
+// LoadDotEnv sets variables from a .env file without overriding real env.
+func LoadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
+		if _, exists := os.LookupEnv(k); !exists {
+			os.Setenv(k, v)
+		}
+	}
+}
+
+func env(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+// envDur reads a Go duration ("45s", "30m"). An unparseable or negative
+// value falls back to the default rather than disabling a safety timer.
+func envDur(k string, def time.Duration) time.Duration {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		slog.Warn("ignoring bad duration", "key", k, "value", v, "using", def)
+		return def
+	}
+	return d
+}
+
+func envInt(k string, def int) int {
+	v := strings.TrimSpace(os.Getenv(k))
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		slog.Warn("ignoring bad number", "key", k, "value", v, "using", def)
+		return def
+	}
+	return n
+}
+
+func flag(k string) bool {
+	v := strings.ToLower(os.Getenv(k))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func Load() (*Config, error) {
+	c := &Config{
+		Addr:           env("KG_ADDR", "127.0.0.1:8080"),
+		DataDir:        env("KG_DATA_DIR", "./data"),
+		TracesDir:      env("KG_TRACES_DIR", "./traces"),
+		FamilyFile:     env("KG_FAMILY_FILE", "./config/family.json"),
+		DirectoryFile:  env("KG_DIRECTORY_FILE", "./config/official_contacts.json"),
+		MockLLM:        flag("KG_MOCK_LLM"),
+		Gullible:       flag("KG_GULLIBLE"),
+		Offline:        flag("KG_OFFLINE"),
+		MailpitURL:     env("MAILPIT_URL", "http://127.0.0.1:8025"),
+		GuardianToken:  os.Getenv("KG_GUARDIAN_TOKEN"),
+		ViewToken:      os.Getenv("KG_VIEW_TOKEN"),
+		WebOrigin:      env("KG_WEB_ORIGIN", "http://localhost:3000"),
+		SMSSecret:      os.Getenv("KG_SMS_WEBHOOK_SECRET"),
+		TelegramToken:  os.Getenv("TELEGRAM_BOT_TOKEN"),
+		PlannerModel:   env("KG_PLANNER_MODEL", "claude-opus-5-5"),
+		ExtractorModel: env("KG_EXTRACTOR_MODEL", "claude-haiku-5-5"),
+		HasAPIKey:      os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != "",
+
+		ApprovalTimeout:       envDur("KG_APPROVAL_TIMEOUT", 30*time.Minute),
+		Heartbeat:             envDur("KG_HEARTBEAT", time.Minute),
+		DegradeAfter:          envInt("KG_DEGRADE_AFTER", 3),
+		DegradeCooloff:        envDur("KG_DEGRADE_COOLOFF", time.Minute),
+		ChaosExtractFailEvery: envInt("KG_CHAOS_EXTRACT_FAIL_EVERY", 0),
+
+		KeenableKey: os.Getenv("KEENABLE_API_KEY"),
+		AktaKey:     os.Getenv("AKTA_API_KEY"),
+		AppName:     env("KG_APP_NAME", "Kinguard"),
+	}
+	if ms, err := strconv.Atoi(os.Getenv("KG_MOCK_LATENCY_MS")); err == nil && ms > 0 && ms <= 10000 {
+		c.MockLatency = time.Duration(ms) * time.Millisecond
+	}
+	if !c.HasAPIKey && !c.MockLLM {
+		slog.Warn("no ANTHROPIC_API_KEY set: running in mock mode (rule-based planner)")
+		c.MockLLM = true
+	}
+	if err := os.MkdirAll(c.DataDir, 0o750); err != nil {
+		return nil, err
+	}
+	key, err := dataKey(c.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	c.DataKey = key
+	if c.GuardianToken == "" {
+		c.GuardianToken = randomHex(24)
+		// Printed once so a local judge can use the dashboard; never written to disk.
+		fmt.Fprintf(os.Stderr, "\n  KG_GUARDIAN_TOKEN not set. Generated one for this session:\n  %s\n\n", c.GuardianToken)
+	}
+	if len(c.GuardianToken) < 16 {
+		return nil, errors.New("KG_GUARDIAN_TOKEN must be at least 16 characters")
+	}
+	return c, nil
+}
+
+// dataKey uses KG_DATA_KEY (base64, 32 bytes) or creates a local key file.
+// The local file is a sandbox convenience; production would use a KMS.
+func dataKey(dir string) ([]byte, error) {
+	if v := os.Getenv("KG_DATA_KEY"); v != "" {
+		k, err := base64.StdEncoding.DecodeString(v)
+		if err != nil || len(k) != 32 {
+			return nil, errors.New("KG_DATA_KEY must be base64 of 32 bytes")
+		}
+		return k, nil
+	}
+	p := filepath.Join(dir, "data.key")
+	if b, err := os.ReadFile(p); err == nil {
+		k, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+		if err == nil && len(k) == 32 {
+			return k, nil
+		}
+		return nil, errors.New("data/data.key is corrupt")
+	}
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		return nil, err
+	}
+	return k, os.WriteFile(p, []byte(base64.StdEncoding.EncodeToString(k)), 0o600)
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}

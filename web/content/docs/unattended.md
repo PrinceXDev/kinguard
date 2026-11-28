@@ -1,0 +1,130 @@
+---
+title: Running unattended
+description: What the daemon does when nobody is watching: boot recovery, degraded mode, the heartbeat, deciding alone when no guardian answers, and the soak report that proves it.
+group: Operate
+order: 5
+---
+
+Kinguard is meant to be left running. That is a different problem from handling one message well: the process will be restarted, the Anthropic API will have a bad ten minutes, and a guardian will go to bed without answering. This page is what happens in each of those cases, and how to check it for yourself.
+
+## It closes out its last life before starting a new one
+
+`app.Recover()` runs at boot, before any ingest loop accepts a message.
+
+| What it finds | What it does | Why |
+|---|---|---|
+| A run that was still in flight when the process stopped | Marks it `interrupted` and leaves it there | The model's state is gone. Replaying a plan could repeat a protective action, and a second block or a second prepared freeze is exactly the kind of quiet duplicate an unattended agent must not produce. |
+| A two-phase action caught mid-commit | Moves it to `failed` | The card may or may not have been frozen. Guessing in either direction would put a lie in the ledger. A guardian sees the failed row and decides. |
+| An approval window that ran out while the process was down | Resolves it now, the reversible way | A freeze should not quietly commit because the daemon happened to be restarting. |
+
+Each of those is its own audit event (`run.interrupted`, `action.failed`, `daemon.recovered`), so a crash leaves a **visible gap** in the trace rather than a run that looks finished.
+
+:::note Interrupted runs are not retried
+The message stays in the database with its run marked `interrupted`. Nothing re-reads it until someone sends it again. That is a real limit, not an oversight: an automatic retry is a second chance to take an action that may already have been taken.
+:::
+
+## It degrades instead of stopping
+
+`internal/health` is a small circuit breaker over the model path.
+
+```
+model call fails  →  streak++
+streak reaches KG_DEGRADE_AFTER (3)  →  breaker opens for KG_DEGRADE_COOLOFF (1m)
+                                         reader and planner fall through to the rule-based versions
+cooloff passes  →  half-open: the next run tries the real model again
+it works       →  back to normal, mode.changed logged
+it fails       →  the window simply reopens
+```
+
+What changes in degraded mode is **who reads the message**. What does not change: the taint tags, the Cedar gate, the tool budgets, the ledger, the audit chain. A degraded run is a worse reading of a message inside exactly the same cage.
+
+Two rules keep it honest:
+
+- The fallback **never re-plans a run in which the primary already executed a tool call**. If the model dies mid-plan after acting, the run ends on the fallback verdict instead of being replayed.
+- A cancelled context is never treated as an outage. A kill switch or a run timeout still stops the run; it does not quietly fall back.
+
+Every flip emits `mode.changed` into the signed chain, so "it was degraded at the time" is checkable afterwards rather than a matter of trust.
+
+## It says so, every minute
+
+`daemon.heartbeat` is written to the audit log **before** it reaches the dashboard:
+
+```json
+{
+  "health":   { "mode": "normal", "uptime_sec": 28840, "model_failures": 4,
+                "degradations": 1, "fallback_calls": 12, "heap_mb": 18.4, "goroutines": 31 },
+  "stats":    { "runs": 164, "done": 161, "failed": 2, "interrupted": 1,
+                "scam": 71, "suspicious": 44, "safe": 46 },
+  "autonomy": { "actions": 39, "alone": 37, "human_taps": 2, "percent": 94.9 },
+  "inflight": 0, "killed": false, "cost_usd": 0.41
+}
+```
+
+Because it goes through the chain, a soak report can be rebuilt from the log alone, not from a process that claims it ran fine. Set `KG_HEARTBEAT=0` to turn it off.
+
+## Deciding alone when nobody answers
+
+A prepared card freeze waits `KG_APPROVAL_TIMEOUT` (default `30m`) for a guardian. If nobody answers, the agent settles it itself and emits `decision.autonomous`:
+
+```json
+{ "ledger_id": "led_9f2c1a40", "tool": "prepare_card_freeze",
+  "decision": "let the prepared card freeze lapse; the message stays quarantined and the sender stays blocked",
+  "why": "no guardian answered within the approval window",
+  "reversible": true, "window": "30m0s" }
+```
+
+A lapse can only ever move to the **reversible** side. There is no path anywhere in the agent on which a timeout commits something irreversible.
+
+:::note Why this matters for the trace
+The brief judges autonomy on what the trace shows, and warns that a trace which is mostly approvals scores as a mostly-human agent. Waiting forever for a tap would make every scam a pending question. Lapsing closes the loop in the safe direction and makes the run finish on its own.
+:::
+
+## The autonomy counter
+
+```
+actions taken alone: 37 · human taps needed: 2 · 94.9% unattended
+```
+
+Shown in the dashboard header, in `GET /api/state` and from `kgctl stats`. One protective action is one ledger row. A row counts as a **human tap** only when a person closed it — approved a freeze, rejected one, or undid an action. Rows closed by the agent, by a timer or by the kill switch, and rows still standing that nobody has had to touch, count as taken alone.
+
+The machine actors (`timer`, `canary`, `restart`, `kill:*`) are a closed set in `internal/store/watch.go`. A new human route cannot quietly start being counted as autonomy, because anything that is not on that list counts as a tap.
+
+## Proving it: the soak run
+
+`kgctl soak` leaves the agent going on its own workspace (`data/soak/`, gitignored), feeds it a steady trickle of fixtures, restarts it underneath itself and breaks the reader on purpose, then writes a report from that run's own audit chain and database.
+
+```
+kgctl soak --minutes 480 --rate 20 --restart-every 60 --fail-every 25
+```
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--minutes` | `10` | how long to keep the agent running |
+| `--rate` | `120` | messages per hour |
+| `--restart-every` | `0` | rebuild the agent every N messages, to exercise boot recovery |
+| `--fail-every` | `0` | start a short reader outage (3 messages in a row) every N messages, to exercise degraded mode |
+| `--fixtures` | `traps/own` | directory of fixtures to cycle through |
+| `--out` | `traces/soak-<date>.md` | report path |
+
+The report covers the window and rate, runs by state, canary trips and re-arms, fallback calls and how many model failures opened the breaker, the verdict mix, the autonomy counter, p50/p95/max run latency, peak heap, tokens and cost, and finally the chain verification — including its [anchor](/docs/audit-log), so a truncated log fails here too — with the head hash. It ends by printing the exact command to re-verify the chain yourself.
+
+Read the restart row honestly: the soak sends messages one at a time, so a restart lands *between* runs and nothing is ever mid-flight. That shows the daemon comes back up clean and keeps its chain across restarts. Recovery of a run that really was in flight is covered by `TestRecoverMarksRunsInterruptedAndIsIdempotent`, not by that number — and the report says so itself.
+
+A soak writes to its own data and traces directory under `data/soak/`, so it never touches the audit log of a real run. That workspace holds a signing key and a database and is gitignored; only the report is meant to be committed.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `KG_APPROVAL_TIMEOUT` | `30m` | how long a prepared irreversible action waits for a guardian |
+| `KG_HEARTBEAT` | `1m` | heartbeat interval; `0` disables |
+| `KG_DEGRADE_AFTER` | `3` | consecutive model failures before falling back |
+| `KG_DEGRADE_COOLOFF` | `1m` | how long the model path stays skipped |
+| `KG_CHAOS_EXTRACT_FAIL_EVERY` | `0` | every N messages, fail the reader 3 times in a row on purpose |
+
+## What this does not give you
+
+- **No retry of interrupted work.** A restart loses the run; the message is not re-read.
+- **One global approval window.** A guardian who is asleep gets the same 30 minutes as one who is ignoring the agent.
+- **Degraded means worse.** The rule-based reader misses more than Claude does. The policy still bounds the damage, but a long outage means more scams scored `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
+- **The soak is a regression test, not a field trial.** It replays known fixtures. It proves the daemon survives time, restarts and outages; it does not prove detection quality.

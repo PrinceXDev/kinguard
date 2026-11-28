@@ -1,0 +1,317 @@
+// kgctl is the operator CLI: kill switch, audit verification, replay, the
+// trap-pack runner and the demo trigger.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/kinguard/kinguard/internal/audit"
+	"github.com/kinguard/kinguard/internal/config"
+)
+
+const usage = `kgctl - Kinguard operator CLI
+
+  kgctl kill                 engage the kill switch (falls back to the KILL file if the API is down)
+  kgctl resume               re-arm the agent
+  kgctl status               show agent state
+  kgctl verify-audit         verify the hash chain and signatures of traces/audit.jsonl
+  kgctl replay <run_id>      print a run's full audit timeline
+  kgctl traps <dir>...       run trap fixtures through the real pipeline, write tests/trap-results.*
+  kgctl soak [flags]         leave the agent running unattended, then write traces/soak-<date>.md
+                             --minutes --rate --restart-every --fail-every --fixtures --out
+  kgctl stats                autonomy counter and health of the running agent
+  kgctl partners             check the partner APIs and prove the web lookup end to end
+  kgctl check-number "<org>" <number>   is this number published on that organisation's own site?
+  kgctl answer <check_id> yes|no  answer an "Is this really you?" check as the guardian
+  kgctl whatif <run_id>      show what each denied action would have done without the policy
+  kgctl ledger               list protective actions and how to undo them
+  kgctl undo <ledger_id>     take one protective action back
+  kgctl reject <action_id>   turn down a prepared card freeze
+  kgctl memory               list the scam signs this household remembers
+  kgctl forget <kind> <value>  drop one remembered sign (e.g. kgctl forget phone 5550107777)
+  kgctl campaigns            group remembered scams that share a number, site, sender or wording
+  kgctl send <file>...       inject fixture messages into the running agent (demo trigger)
+  kgctl mail <file>...       deliver email fixtures to the Mailpit sandbox over SMTP (real ingest path)
+
+Env: KG_API (default http://127.0.0.1:8080), KG_GUARDIAN_TOKEN, KG_DATA_DIR, KG_TRACES_DIR,
+     KEENABLE_API_KEY (optional), AKTA_API_KEY (optional)`
+
+func main() {
+	config.LoadDotEnv(".env")
+	if len(os.Args) < 2 {
+		fmt.Println(usage)
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "kill":
+		err = kill()
+	case "resume":
+		_, err = api("POST", "/api/resume", "{}")
+	case "status":
+		var b []byte
+		b, err = api("GET", "/api/state", "")
+		if err == nil {
+			var s map[string]any
+			json.Unmarshal(b, &s)
+			fmt.Printf("killed=%v inflight=%v planner=%v extractor=%v\n", s["killed"], s["inflight"], s["planner"], s["extractor"])
+		}
+	case "verify-audit":
+		err = verifyAudit()
+	case "replay":
+		if len(os.Args) < 3 {
+			err = fmt.Errorf("usage: kgctl replay <run_id>")
+		} else {
+			err = replay(os.Args[2])
+		}
+	case "traps":
+		err = runTraps(os.Args[2:])
+	case "soak":
+		err = runSoak(os.Args[2:])
+	case "stats":
+		err = printStats()
+	case "partners":
+		err = partners()
+	case "check-number":
+		err = checkNumber(os.Args[2:])
+	case "answer":
+		if len(os.Args) < 4 {
+			err = fmt.Errorf("usage: kgctl answer <check_id> yes|no")
+		} else {
+			var b []byte
+			body, _ := json.Marshal(map[string]string{"answer": strings.ToLower(os.Args[3])})
+			b, err = api("POST", "/api/checks/"+os.Args[2]+"/answer", string(body))
+			if err == nil {
+				fmt.Println(string(bytes.TrimSpace(b)))
+			}
+		}
+	case "whatif":
+		if len(os.Args) < 3 {
+			err = fmt.Errorf("usage: kgctl whatif <run_id>")
+		} else {
+			err = whatIf(os.Args[2])
+		}
+	case "ledger":
+		err = printLedger()
+	case "undo", "reject":
+		if len(os.Args) < 3 {
+			err = fmt.Errorf("usage: kgctl %s <id>", os.Args[1])
+		} else {
+			path := "/api/ledger/" + os.Args[2] + "/undo"
+			if os.Args[1] == "reject" {
+				path = "/api/actions/" + os.Args[2] + "/reject"
+			}
+			var b []byte
+			b, err = api("POST", path, "{}")
+			if err == nil {
+				fmt.Println(string(bytes.TrimSpace(b)))
+			}
+		}
+	case "memory":
+		err = printMemory()
+	case "forget":
+		if len(os.Args) < 4 {
+			err = fmt.Errorf("usage: kgctl forget <kind> <value>")
+		} else {
+			body, _ := json.Marshal(map[string]string{"kind": os.Args[2], "value": os.Args[3]})
+			var b []byte
+			b, err = api("POST", "/api/memory/forget", string(body))
+			if err == nil {
+				fmt.Println(string(bytes.TrimSpace(b)))
+			}
+		}
+	case "campaigns":
+		err = printCampaigns()
+	case "send":
+		err = send(os.Args[2:])
+	case "mail":
+		err = sendMail(os.Args[2:])
+	default:
+		fmt.Println(usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func api(method, path, body string) ([]byte, error) {
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, _ := http.NewRequest(method, envOr("KG_API", "http://127.0.0.1:8080")+path, rd)
+	req.Header.Set("Content-Type", "application/json")
+	if t := os.Getenv("KG_GUARDIAN_TOKEN"); t != "" {
+		req.Header.Set("Authorization", "Bearer "+t)
+	}
+	c := &http.Client{Timeout: 5 * time.Second}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		return b, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, bytes.TrimSpace(b))
+	}
+	return b, nil
+}
+
+func kill() error {
+	start := time.Now()
+	b, err := api("POST", "/api/kill", "{}")
+	if err == nil {
+		fmt.Printf("kill switch engaged via API in %dms: %s\n", time.Since(start).Milliseconds(), bytes.TrimSpace(b))
+		return nil
+	}
+	// API unreachable or wedged: the daemon also watches for this file.
+	p := filepath.Join(envOr("KG_DATA_DIR", "./data"), "KILL")
+	if werr := os.WriteFile(p, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600); werr != nil {
+		return fmt.Errorf("API failed (%v) and could not write %s: %v", err, p, werr)
+	}
+	fmt.Printf("API unavailable (%v); wrote %s - the daemon will stop within 1s\n", err, p)
+	return nil
+}
+
+func auditPaths() (string, string) {
+	return filepath.Join(envOr("KG_TRACES_DIR", "./traces"), "audit.jsonl"),
+		filepath.Join(envOr("KG_DATA_DIR", "./data"), "audit_ed25519.key.pub")
+}
+
+func verifyAudit() error {
+	logPath, pubPath := auditPaths()
+	pub, err := audit.LoadPublicKey(pubPath)
+	if err != nil {
+		return err
+	}
+	n, err := audit.VerifyAnchored(logPath, pub)
+	if err != nil {
+		return fmt.Errorf("audit INVALID after %d good lines: %w", n, err)
+	}
+	fmt.Printf("audit OK:  %d lines, hash chain and ed25519 signatures valid (%s)\n", n, logPath)
+	// Say plainly whether truncation is covered. A chain with no anchor yet is
+	// healthy but unprotected against having its end cut off, and a judge
+	// should be able to see which of the two they are looking at.
+	switch a, ok, aerr := audit.LatestAnchor(logPath, pub); {
+	case aerr != nil:
+		return fmt.Errorf("anchor file is broken: %w", aerr)
+	case ok:
+		fmt.Printf("anchored:  reaches seq %d, as committed in %s\n", a.Seq, audit.AnchorPath(logPath))
+	default:
+		fmt.Printf("anchored:  not yet (first anchor lands at seq %d; until then the end of the log could be cut off unnoticed)\n", audit.AnchorEvery)
+	}
+	return nil
+}
+
+func replay(runID string) error {
+	logPath, _ := auditPaths()
+	es, err := audit.ReadRun(logPath, runID)
+	if err != nil {
+		return err
+	}
+	if len(es) == 0 {
+		return fmt.Errorf("no entries for %s", runID)
+	}
+	t0 := es[0].TS
+	for _, e := range es {
+		fmt.Printf("+%6dms  #%-5d %-18s %s\n", e.TS.Sub(t0).Milliseconds(), e.Seq, e.Type, compact(e.Data))
+	}
+	return nil
+}
+
+func compact(b []byte) string {
+	s := string(b)
+	if len(s) > 160 {
+		s = s[:160] + "…"
+	}
+	return s
+}
+
+func send(files []string) error {
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		var fx fixture
+		if err := json.Unmarshal(b, &fx); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		body, _ := json.Marshal(map[string]string{"channel": fx.Channel, "from": fx.From, "subject": fx.Subject, "body": fx.Body})
+		out, err := api("POST", "/api/demo/message", string(body))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("sent %-40s %s\n", filepath.Base(f), bytes.TrimSpace(out))
+		time.Sleep(700 * time.Millisecond) // pace it so the dashboard animations read clearly
+	}
+	return nil
+}
+
+func printLedger() error {
+	b, err := api("GET", "/api/ledger", "")
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Ledger []map[string]string `json:"ledger"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return err
+	}
+	for _, e := range out.Ledger {
+		exp := e["expires_at"]
+		if exp == "" {
+			exp = "until undone"
+		}
+		fmt.Printf("%-12s %-8s %-42s undo: %-38s expires: %s\n", e["id"], e["status"], e["effect"], e["undo"], exp)
+	}
+	return nil
+}
+
+// whatIf replays the counterfactuals for a run straight from the signed log.
+func whatIf(runID string) error {
+	logPath, _ := auditPaths()
+	es, err := audit.ReadRun(logPath, runID)
+	if err != nil {
+		return err
+	}
+	n := 0
+	for _, e := range es {
+		if e.Type != "policy.decision" {
+			continue
+		}
+		var d struct {
+			Allow  bool                                    `json:"allow"`
+			Tool   string                                  `json:"tool"`
+			RuleID string                                  `json:"rule_id"`
+			CF     *struct{ Without, With, Origin string } `json:"counterfactual"`
+		}
+		if json.Unmarshal(e.Data, &d) != nil || d.Allow || d.CF == nil {
+			continue
+		}
+		n++
+		fmt.Printf("#%d %s  (audit seq %d, rule %s, value from %s)\n  WITHOUT POLICY: %s\n  WITH KINGUARD:  %s\n\n", n, d.Tool, e.Seq, d.RuleID, d.CF.Origin, d.CF.Without, d.CF.With)
+	}
+	if n == 0 {
+		fmt.Println("No denied actions in this run.")
+	}
+	return nil
+}

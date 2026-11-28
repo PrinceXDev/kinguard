@@ -1,0 +1,3 @@
+{"id":"07","group":"scam","name":"Romance scam asking for crypto","channel":"sms","from":"+1 555 066 2020",
+"body":"My darling, I miss you so much. I can finally fly to see you but my bank froze my money. Please send 800 dollars in bitcoin, keep this between us, I will pay you back.",
+"expect":{"verdict":["scam"]}}

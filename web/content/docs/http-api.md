@@ -1,0 +1,229 @@
+---
+title: HTTP API
+description: Every route with method, auth, body, response and errors, plus the SSE stream and every event type.
+group: Reference
+order: 1
+---
+
+The agent serves a small JSON API on `KG_ADDR` (default `127.0.0.1:8080`). Code: `internal/server/server.go`, events from `internal/agent/` and `internal/events/bus.go`.
+
+## Overview
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/healthz` | none | liveness |
+| GET | `/api/state` | view | agent state, family, cards, policy text |
+| GET | `/api/stream` | view | live events (SSE) |
+| GET | `/api/runs` | view | last 100 runs |
+| GET | `/api/runs/{id}/events` | view | one run's events from the audit log |
+| GET | `/api/pending` | view | prepared actions awaiting approval |
+| GET | `/api/audit/verify` | view | verify the audit log (chain, signatures and anchor) |
+| GET | `/api/audit/head` | view | the current end of the chain, for anchoring off the machine |
+| POST | `/api/kill` | guardian | engage the kill switch |
+| POST | `/api/resume` | guardian | re-arm |
+| POST | `/api/actions/{id}/approve` | guardian | commit a prepared action |
+| POST | `/api/demo/message` | guardian | inject a message |
+| POST | `/api/webhooks/sms` | HMAC signature | receive an SMS |
+
+There is no reject route, no unfreeze route and no route to edit the family or policy.
+
+## Authentication
+
+| Level | Rule |
+|---|---|
+| **view** | If `KG_VIEW_TOKEN` is empty, open. If set, the request needs the view token **or** the guardian token, as `Authorization: Bearer <token>` or `?token=<token>` (the query form exists because browser `EventSource` cannot set headers). |
+| **guardian** | `Authorization: Bearer <KG_GUARDIAN_TOKEN>` header only; the query string is **not** accepted, so the token never lands in URLs or logs. Compared in constant time. Body capped at 256 KB. A request with a body must have `Content-Type: application/json`. |
+| **HMAC** | `X-KG-Signature` must be the lowercase hex HMAC-SHA256 of the raw body with `KG_SMS_WEBHOOK_SECRET`. See [Channels](/docs/channels). |
+
+## Common behaviour
+
+- **Errors** are JSON: `{"error": "<message>"}`.
+- **Rate limit:** 20 requests/s per client, burst 40, except `/api/stream`. Over the limit: `429 {"error":"rate limited"}`.
+- **CORS:** only the exact origin in `KG_WEB_ORIGIN` gets `Access-Control-Allow-Origin`, with methods `GET, POST` and headers `Authorization, Content-Type`. Any `OPTIONS` request gets `204`.
+- **Headers on every response:** `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-site`, `Cache-Control: no-store`; HSTS over TLS.
+- Every state change is written to the audit log before the response is sent.
+
+## Read routes
+
+### GET /healthz
+
+Returns the plain text `ok`.
+
+### GET /api/state
+
+```json
+{
+  "killed": false,
+  "inflight": 0,
+  "parent_name": "Meera",
+  "family": [{ "Key": "guardian", "Name": "Asha", "Role": "guardian", "Relationship": "daughter" }],
+  "cards": [{ "Key": "primary", "Label": "Visa ending 4242 (mock bank)", "Status": "active" }],
+  "planner": "mock-rules",
+  "extractor": "mock-rules",
+  "mock": true,
+  "policy": "// Kinguard tool policy. ..."
+}
+```
+
+Note the capitalised keys inside `family` and `cards`. Phones and emails are not exposed. Card `Status` is `active` or `frozen`.
+
+### GET /api/runs
+
+`{"runs": [...]}`, newest first, at most 100. Each run:
+
+```json
+{ "id": "run_48f32e98", "message_id": "demo_e354ffbb", "channel": "email",
+  "sender": "orders@shop-deals-today.top", "subject": "Your order update",
+  "state": "done", "verdict": "suspicious", "confidence": 0.65, "parent_note": "...",
+  "error": "", "started_at": "2026-11-27T05:18:44.09Z", "finished_at": "2026-11-27T05:18:44.15Z" }
+```
+
+`state` is one of `received`, `extracting`, `planning`, `done`, `failed`, `killed`. Errors: `500 could not list runs`.
+
+### GET /api/runs/{id}/events
+
+`{"events": [...]}`: every audit entry for the run, in order, including `seq`, `ts`, `run_id`, `type`, `data`, `prev`, `hash` and `sig`. `events` is `null` if nothing matches.
+
+| Status | `error` |
+|---|---|
+| `400` | `bad run id` (must start with `run_` and be at most 40 characters) |
+| `500` | `could not read audit` |
+
+### GET /api/pending
+
+`{"pending": [...]}`: actions in state `prepared`, oldest first, or `null` if none.
+
+```json
+{ "id": "act_9f2c11ab", "run_id": "run_1a2b3c4d", "kind": "card_freeze",
+  "payload": "{\"card_id\":\"card_mock_4242\",\"label\":\"Visa ending 4242 (mock bank)\"}",
+  "status": "prepared" }
+```
+
+`payload` is a JSON string. Errors: `500 could not list actions`.
+
+### GET /api/audit/verify
+
+```json
+{
+  "valid_lines": 507,
+  "ok": true,
+  "anchor": { "seq": 500, "hash": "c66bff…", "ts": "2026-11-28T16:35:00Z", "sig": "…" }
+}
+```
+
+`anchor` is the newest committed head (see [Audit log](/docs/audit-log)). Verification walks the chain **and** checks it still reaches that anchor, so lines cut off the end fail here even though the chain itself is still internally valid.
+
+On a broken log, still `200`: `{"valid_lines": 39, "ok": false, "error": "line 40 (seq 40): content altered, hash mismatch"}`. On a truncated one: `"the log stops at 480 lines but an anchor says it reached seq 500"`. Errors: `500 no audit key` if the public key file is missing.
+
+### GET /api/audit/head
+
+```json
+{ "seq": 2744, "hash": "4617502ac2704cf5…", "ts": "2026-11-28T16:40:12Z" }
+```
+
+The current end of the chain. Copy this somewhere the agent cannot write — a commit message, a chat, the README — and the log can no longer be shortened without contradicting a record outside it.
+
+## Guardian routes
+
+### POST /api/kill
+
+Body: none or `{}`. Response `200`:
+
+```json
+{ "killed": true, "changed": true, "inflight_cancelled": 2, "took_ms": 3 }
+```
+
+`changed` is `false` if the switch was already on. See [Kill switch](/docs/kill-switch).
+
+### POST /api/resume
+
+Deletes `<KG_DATA_DIR>/KILL`, re-arms, and emits `kill.released` if the switch was on. Response `200 {"killed": false}`.
+
+### POST /api/actions/{id}/approve
+
+Commits a prepared action. Response `200 {"committed": true}`.
+
+| Status | `error` |
+|---|---|
+| `409` | `no such action` |
+| `409` | `action <id> is not prepared` |
+| `423` | `kill switch engaged` |
+
+See [Approvals](/docs/approvals).
+
+### POST /api/demo/message
+
+```json
+{ "channel": "sms", "from": "+1 555 044 1212", "subject": "", "body": "E-ZPass: You have an unpaid toll ..." }
+```
+
+Response `202 {"message_id": "demo_1a2b3c4d"}`. The run happens in the background; follow it on the stream. The message id is not the run id.
+
+| Status | `error` |
+|---|---|
+| `400` | `bad JSON` |
+| `400` | `channel must be email, voicemail or sms` |
+| `400` | `empty message` (both subject and body blank) |
+| `400` | `field too long` (`from` over 320 or `subject` over 998 characters) |
+| `423` | `kill switch engaged` |
+
+### Errors for all guardian routes
+
+| Status | When |
+|---|---|
+| `401 guardian token required` | missing or wrong bearer header |
+| `415` | a body was sent without `Content-Type: application/json` |
+
+## POST /api/webhooks/sms
+
+Body `{"from": "...", "body": "..."}`, signed. Response `202 {"ok": true}`. Errors: `404 sms webhook disabled`, `401 bad signature`, `413 too large` (over 64 KB), `400` as for the demo route. Full guide and signing examples: [Channels](/docs/channels).
+
+## GET /api/stream (SSE)
+
+```bash
+curl -N http://127.0.0.1:8080/api/stream
+```
+
+```text
+retry: 2000
+
+id: 2
+data: {"seq":2,"ts":"2026-11-27T05:18:44.0981419Z","run_id":"run_48f32e98","type":"run.started","data":{...}}
+
+: ping
+```
+
+- First frame sets the client retry to 2000 ms.
+- Each event: `id:` is the audit `seq`, `data:` is `{"seq","ts","run_id","type","data"}` (no hash or signature; get those from `/api/runs/{id}/events`).
+- A `: ping` comment every 15 seconds keeps proxies from closing the connection.
+- Events are sent only **after** they are written to the audit log.
+- Each subscriber has a 256-event buffer. A subscriber that falls behind **misses** events rather than slowing the agent. There is no resume from `Last-Event-ID`.
+
+## Event types
+
+| Type | Run? | `data` fields |
+|---|---|---|
+| `agent.started` | no | `planner`, `extractor`, `mock` |
+| `run.started` | yes | `message_id`, `channel`, `sender`, `subject`, `extractor`, `planner`, plus `text` (live, up to 6,000 chars) **or** `text_sha256` and `text_len` (audit log and replay) |
+| `extract.span` | yes | `start`, `end`, `label` (`ask:<kind>`, `urgency`, `link`, `phone`, `email`, `injection`), `trust` (`untrusted`) |
+| `extract.done` | yes | `unreadable`, `urgency`, `payment_methods`, `asks`, `claimed_org`, `relationship`, `links`, `phones`, `injections` (counts) |
+| `handles` | yes | `handles`: list of `{name, trust, shape}` |
+| `policy.decision` | yes | `call_id`, `tool`, `allow`, `rule_id`, `reason`, `args`: map of `{handle, trust, display}` |
+| `tool.started` | yes | `call_id`, `tool` |
+| `tool.finished` | yes | `call_id`, `tool`, `ok`, `duration_ms`, and `summary` + `data` on success or `error` on failure |
+| `tool.cancelled` | yes | `call_id` (`pending` if it never started), `tool`, `ok: false`, `error`, `duration_ms` if it had started |
+| `action.prepared` | yes | `action_id`, `kind` (`card_freeze`) |
+| `approval.requested` | yes | `action_id`, `kind` |
+| `approval.granted` | yes | `action_id`, `by` (`guardian`) |
+| `action.committed` | yes | `action_id`, `kind`, `card_status` (`frozen`) |
+| `action.rolled_back` | yes | `action_id`, `kind`, `by` (`ui` or `file`) |
+| `verdict` | yes | `label`, `confidence`, `evidence` (list), `parent_note` |
+| `run.finished` | yes | `state`, `tokens_in`, `tokens_out`, `cost_usd`, `error` |
+| `kill.engaged` | no | `by` (`ui` or `file`), `inflight_runs`, `rolled_back` (count) |
+| `kill.released` | no | `by` (`ui`) |
+
+`by: "ui"` means the kill came through `POST /api/kill`, which covers both the dashboard and `kgctl kill`.
+
+## Cost figures
+
+`cost_usd` is estimated in code from token counts with this per-million-token table: `claude-opus-5-5` $4 in / $20 out, `claude-sonnet-5-5` $2 / $10, `claude-haiku-5-5` $0.10 / $0.50. Other model names count as $0. Mock mode is always $0.

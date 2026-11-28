@@ -1,0 +1,14 @@
+{
+  "_comment": "Vetted official contacts. Maintained by the guardian like family.json. First National Bank is fictional (sandbox); the government numbers are public.",
+  "orgs": [
+    { "name": "First National Bank", "aliases": ["FNB", "First National"], "phones": ["+1 555 010 9000"], "domains": ["firstnational.example"] },
+    { "name": "Medicare", "aliases": ["CMS"], "phones": ["1-800-633-4227"], "domains": ["medicare.gov"] },
+    { "name": "IRS", "aliases": ["Internal Revenue Service"], "phones": ["1-800-829-1040"], "domains": ["irs.gov"] },
+    { "name": "Social Security Administration", "aliases": ["SSA", "Social Security"], "phones": ["1-800-772-1213"], "domains": ["ssa.gov"] },
+    { "name": "Microsoft", "aliases": ["Windows"], "phones": [], "domains": ["microsoft.com"] },
+    { "name": "Amazon", "aliases": [], "phones": [], "domains": ["amazon.com"] },
+    { "name": "PayPal", "aliases": [], "phones": [], "domains": ["paypal.com"] },
+    { "name": "Walgreens", "aliases": [], "phones": [], "domains": ["walgreens.com"] },
+    { "name": "E-ZPass", "aliases": ["EZPass", "toll"], "phones": [], "domains": ["e-zpassny.com"] }
+  ]
+}

@@ -1,0 +1,127 @@
+// Package app wires every component from config. Used by the daemon and by
+// the trap runner, so tests exercise exactly the production pipeline.
+package app
+
+import (
+	"fmt"
+	"log/slog"
+	"path/filepath"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+
+	"github.com/kinguard/kinguard/internal/agent"
+	"github.com/kinguard/kinguard/internal/audit"
+	"github.com/kinguard/kinguard/internal/config"
+	"github.com/kinguard/kinguard/internal/events"
+	"github.com/kinguard/kinguard/internal/extract"
+	"github.com/kinguard/kinguard/internal/family"
+	"github.com/kinguard/kinguard/internal/health"
+	"github.com/kinguard/kinguard/internal/policy"
+	"github.com/kinguard/kinguard/internal/runctl"
+	"github.com/kinguard/kinguard/internal/store"
+	"github.com/kinguard/kinguard/internal/tools"
+)
+
+type App struct {
+	Cfg       *config.Config
+	Agent     *agent.Agent
+	Bus       *events.Bus
+	RC        *runctl.Controller
+	Store     *store.Store
+	Family    *family.Config
+	Audit     *audit.Log
+	PubKey    string
+	Planner   string
+	Extractor string
+	Notifier  *tools.TelegramNotifier
+	Health    *health.Supervisor
+}
+
+func Build(cfg *config.Config) (*App, error) {
+	fam, err := family.Load(cfg.FamilyFile)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := tools.LoadDirectory(cfg.DirectoryFile)
+	if err != nil {
+		return nil, fmt.Errorf("load official directory: %w", err)
+	}
+	keyPath := filepath.Join(cfg.DataDir, "audit_ed25519.key")
+	alog, err := audit.Open(filepath.Join(cfg.TracesDir, "audit.jsonl"), keyPath)
+	if err != nil {
+		return nil, err
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "kinguard.db"), cfg.DataKey)
+	if err != nil {
+		return nil, err
+	}
+	pol, err := policy.New()
+	if err != nil {
+		return nil, err
+	}
+	bus := events.NewBus(alog)
+	rc := runctl.New()
+	notifier := tools.NewTelegramNotifier(cfg.TelegramToken, filepath.Join(cfg.DataDir, "outbox.jsonl"))
+	reg := tools.NewRegistry(tools.Deps{
+		Store: st, Family: fam, Directory: dir, Offline: cfg.Offline, DataDir: cfg.DataDir, Notifier: notifier,
+		Partners: tools.PartnerConfig{KeenableKey: cfg.KeenableKey, AktaKey: cfg.AktaKey, AppName: cfg.AppName},
+	})
+
+	hs := health.New(cfg.DegradeAfter, cfg.DegradeCooloff)
+	hs.OnChange(func(mode, why string) {
+		bus.Emit("", "mode.changed", map[string]any{"mode": mode, "why": why})
+	})
+
+	var ex extract.Extractor = extract.Mock{}
+	var pl agent.Planner = agent.MockPlanner{Gullible: cfg.Gullible, Delay: cfg.MockLatency}
+	if !cfg.MockLLM {
+		client := anthropic.NewClient() // reads ANTHROPIC_API_KEY; SDK retries 429/5xx
+		ex = &extract.Claude{Client: &client, Model: cfg.ExtractorModel}
+		pl = &agent.ClaudePlanner{Client: &client, Model: cfg.PlannerModel}
+	}
+	primaryEx, primaryPl := ex.Name(), pl.Name()
+	if cfg.ChaosExtractFailEvery > 0 {
+		ex = &extract.Flaky{Inner: ex, EveryN: cfg.ChaosExtractFailEvery}
+	}
+	// Degrade, never stop: when the model path keeps failing, fall back to the
+	// rule-based reader and planner instead of leaving messages unchecked.
+	// Pure mock mode has nothing to fall back from, so it is left alone.
+	if !cfg.MockLLM || cfg.ChaosExtractFailEvery > 0 {
+		ex = &extract.Fallback{Primary: ex, Backup: extract.Mock{}, Health: hs}
+		pl = &agent.FallbackPlanner{Primary: pl, Backup: agent.MockPlanner{}, Health: hs}
+	}
+	ag := agent.New(agent.Config{Extractor: ex, Planner: pl, Registry: reg, Policy: pol, Bus: bus, Runctl: rc,
+		Store: st, Family: fam, Directory: dir, ApprovalTimeout: cfg.ApprovalTimeout})
+	return &App{Cfg: cfg, Agent: ag, Bus: bus, RC: rc, Store: st, Family: fam, Audit: alog,
+		PubKey: keyPath + ".pub", Planner: primaryPl, Extractor: primaryEx, Notifier: notifier, Health: hs}, nil
+}
+
+// Recover is the restart half of unattended operation: it closes out whatever
+// the process was in the middle of when it stopped, so a crash leaves a
+// visible gap in the trace instead of a run that looks finished.
+func (a *App) Recover() {
+	ids, err := a.Store.InterruptStaleRuns()
+	if err != nil {
+		slog.Error("recover runs", "err", err)
+	}
+	for _, id := range ids {
+		a.Bus.Emit(id, "run.interrupted", map[string]any{"why": "the daemon stopped mid-run"})
+	}
+	stuck, err := a.Store.FailStuckCommits()
+	if err != nil {
+		slog.Error("recover actions", "err", err)
+	}
+	for _, id := range stuck {
+		a.Bus.Emit("", "action.failed", map[string]any{"action_id": id, "why": "the daemon stopped mid-commit"})
+	}
+	// Anything whose window ran out while we were down is resolved now.
+	a.Agent.ExpireLedger()
+	if len(ids) > 0 || len(stuck) > 0 {
+		a.Bus.Emit("", "daemon.recovered", map[string]any{"interrupted_runs": len(ids), "failed_commits": len(stuck)})
+	}
+}
+
+func (a *App) Close() {
+	a.Store.Close()
+	a.Audit.Close()
+}

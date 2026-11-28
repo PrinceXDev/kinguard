@@ -1,0 +1,159 @@
+---
+title: Configuration
+description: Every environment variable with its default, plus the schema of family.json and official_contacts.json.
+group: Operate
+order: 1
+---
+
+Kinguard is configured with environment variables and two JSON files. Settings are read in `internal/config/config.go`; CLI-only settings are in `cmd/kgctl/`.
+
+## How settings are loaded
+
+- `kinguardd` and `kgctl` read a `.env` file from the **current folder** at startup.
+- A real environment variable always **wins** over the same name in `.env`.
+- Lines starting with `#` are ignored; surrounding quotes on values are removed.
+- Yes/no flags accept `1`, `true` or `yes` (any case). Anything else is false.
+- Start from `.env.example`. Never commit `.env`; it is in `.gitignore`.
+
+## Agent variables
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | empty | Key for Claude. If neither this nor `ANTHROPIC_AUTH_TOKEN` is set, mock mode is forced and a warning is logged. |
+| `ANTHROPIC_AUTH_TOKEN` | empty | Also counts as "has a key" for the mock-mode check. |
+| `KG_PLANNER_MODEL` | `claude-opus-5-5` | Planner model. |
+| `KG_EXTRACTOR_MODEL` | `claude-haiku-5-5` | Quarantined reader model. |
+| `KG_MOCK_LLM` | false | Use the rule-based reader and planner, even if a key is set. |
+| `KG_GULLIBLE` | false | Mock planner obeys hidden instructions (red-team mode). Mock only. |
+| `KG_OFFLINE` | false | `lookup_domain` skips the RDAP request and reports `lookup: "offline"`. |
+| `KG_MOCK_LATENCY_MS` | 0 | Pause before each mock tool call, to demo mid-run kills. Used only if 1 to 10000; other values are ignored. |
+| `KG_GUARDIAN_TOKEN` | generated | Bearer token for every state-changing route. Must be at least 16 characters. If empty, a random 48-hex-character token is generated and printed once to stderr; it is never written to disk. |
+| `KG_VIEW_TOKEN` | empty | If set, read routes need this token or the guardian token. Empty means reads are open. The dashboard does not send it yet. |
+| `KG_DATA_KEY` | empty | Base64 of 32 bytes: the AES-256-GCM key for message bodies. If empty, read from or created in `<KG_DATA_DIR>/data.key` (mode `0600`). |
+| `KG_SMS_WEBHOOK_SECRET` | empty | HMAC secret for `POST /api/webhooks/sms`. Empty disables the webhook (`404`). |
+| `TELEGRAM_BOT_TOKEN` | empty | Send alerts through Telegram. Empty means alerts go to `<KG_DATA_DIR>/outbox.jsonl`. |
+| `KG_ADDR` | `127.0.0.1:8080` | Address the API listens on. |
+| `KG_WEB_ORIGIN` | `http://localhost:3000` | The only origin that gets CORS headers. Must match how you open the dashboard. |
+| `KG_DATA_DIR` | `./data` | Database, keys, inbox, outbox, reports, `KILL` file. Created with mode `0750`. |
+| `KG_TRACES_DIR` | `./traces` | Where `audit.jsonl` is written. |
+| `KG_FAMILY_FILE` | `./config/family.json` | Guardian-authored family and cards. |
+| `KG_DIRECTORY_FILE` | `./config/official_contacts.json` | Vetted official contacts. |
+| `MAILPIT_URL` | `http://127.0.0.1:8025` | Mailpit HTTP API to poll for email. |
+| `KEENABLE_API_KEY` | empty | Keenable key for `check_official_number`. Empty uses Keenable's public endpoint, which needs no signup. See [Web evidence](/docs/web-evidence). |
+| `KG_APP_NAME` | `Kinguard` | Sent as `X-Keenable-Title` on keyless Keenable calls, which require an app identifier. |
+| `AKTA_API_KEY` | empty | akta.pro key for `check_company`. Empty means that tool reports `not configured` and the run carries on. |
+| `KG_APPROVAL_TIMEOUT` | `30m` | How long a prepared irreversible action waits for a guardian before the agent lapses it itself, always to the reversible outcome. See [Running unattended](/docs/unattended). |
+| `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
+| `KG_DEGRADE_AFTER` | `3` | Consecutive model failures before the rule-based reader and planner take over. |
+| `KG_DEGRADE_COOLOFF` | `1m` | How long the model path stays skipped before it is retried. |
+| `KG_CHAOS_EXTRACT_FAIL_EVERY` | `0` | Chaos knob: every N messages, fail the quarantined reader 3 times in a row on purpose, which is what it takes to open the breaker. `0` is off. |
+
+Durations are Go duration strings (`45s`, `30m`, `2h`). An unparseable or negative value is ignored with a warning and the default is used, so a typo can never switch a safety timer off.
+
+Generate a 32-byte data key:
+
+```powershell tab="PowerShell"
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+```bash tab="bash"
+openssl rand -base64 32
+```
+
+:::warn Keep the data key
+If you lose `KG_DATA_KEY` or `data/data.key`, stored message bodies cannot be decrypted. A corrupt key file stops startup with `data/data.key is corrupt`.
+:::
+
+## CLI and dashboard variables
+
+| Variable | Default | Used by | What it does |
+|---|---|---|---|
+| `KG_API` | `http://127.0.0.1:8080` | `kgctl` | API base URL. |
+| `KG_GUARDIAN_TOKEN` | none | `kgctl` | Sent as `Authorization: Bearer` on every request. |
+| `KG_DATA_DIR`, `KG_TRACES_DIR` | `./data`, `./traces` | `kgctl` | Where `kill` writes the fallback file and where `verify-audit` / `replay` read. |
+| `KG_SMTP` | `127.0.0.1:1025` | `kgctl mail` | Mailpit SMTP address. |
+| `KG_TRAPS_OUT` | `tests` | `kgctl traps` | Folder for `trap-results.md` and `.json`. |
+| `KG_TRAPS_TRACES_DIR` | a temp folder | `kgctl traps` | Where the trap run writes its audit log. |
+| `KG_SOAK_DIR` | `./data/soak` | `kgctl soak` | Workspace for the soak run's own database and audit chain, kept apart from a real run's. Under `data/`, which is gitignored, because it holds a signing key. |
+| `NEXT_PUBLIC_KG_API` | `http://127.0.0.1:8080` | dashboard | API URL. Also pinned into the dashboard's CSP `connect-src`. Fixed at build time in Docker. |
+
+## Fixed limits (not configurable)
+
+12 tool calls per run, 10 planner turns, 90 s per run, 10 s per tool call, 4 parallel runs, 12,000-character body cap, 20 requests/s per client (burst 40), 256 KB guardian request bodies, 64 KB webhook bodies, Mailpit poll every 3 s, drop folder scan every 2 s.
+
+## `config/family.json`
+
+This file is the **root of trust**. Every `trusted` value comes from here.
+
+```json title="config/family.json"
+{
+  "parent_name": "Meera",
+  "members": [
+    {
+      "key": "guardian",
+      "name": "Asha",
+      "role": "guardian",
+      "relationship": "daughter",
+      "phone": "+1 555 010 2000",
+      "email": "asha@kinfamily.example",
+      "telegram_chat_id": ""
+    }
+  ],
+  "cards": [
+    { "key": "primary", "label": "Visa ending 4242 (mock bank)", "id": "card_mock_4242" }
+  ]
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `parent_name` | yes | The person being protected. Used in prompts, alerts and the dashboard. |
+| `members[]` | at least one | People who may be alerted. |
+| `members[].key` | in practice | Handle name: `guardian` becomes `$family.guardian`. Not validated, but a member without a key cannot be alerted. |
+| `members[].name` | | Shown in alerts and the outbox. |
+| `members[].role` | | `guardian` or `family`. The first `guardian` receives the mock planner's alerts and is named in fallback notes. |
+| `members[].relationship` | | Returned by `match_trusted_contact`. |
+| `members[].phone` | | Exact match on the last 10 digits. |
+| `members[].email` | | Exact, case-insensitive match. |
+| `members[].telegram_chat_id` | | If set with `TELEGRAM_BOT_TOKEN`, alerts go to Telegram. |
+| `cards[].key` | | Handle name: `primary` becomes `$card.primary`. |
+| `cards[].label` | | Shown on the dashboard. |
+| `cards[].id` | | Mock-bank card id stored in the database when frozen. |
+
+Startup fails with "family config needs parent_name and at least one member" if either is missing. The file is read once at startup; restart after editing.
+
+## `config/official_contacts.json`
+
+A vetted directory for `find_official_contact`, maintained by hand like the family file.
+
+```json title="config/official_contacts.json"
+{
+  "orgs": [
+    { "name": "First National Bank", "aliases": ["FNB", "First National"],
+      "phones": ["+1 555 010 9000"], "domains": ["firstnational.example"] },
+    { "name": "Medicare", "aliases": ["CMS"],
+      "phones": ["1-800-633-4227"], "domains": ["medicare.gov"] }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `orgs[].name` | Official name. Matched against the claimed org (substring either way, case-insensitive). |
+| `orgs[].aliases` | Other names that match. |
+| `orgs[].phones` | Official numbers, compared on the last 10 digits. |
+| `orgs[].domains` | Official registrable domains, compared exactly (for example `irs.gov`). |
+
+The shipped file covers First National Bank (fictional), Medicare, IRS, Social Security Administration, Microsoft, Amazon, PayPal, Walgreens and E-ZPass. Extra keys such as `_comment` are ignored.
+
+## Files Kinguard writes
+
+| Path | What |
+|---|---|
+| `data/kinguard.db` | SQLite: messages (bodies encrypted), runs, tool calls, pending actions, blocklist, cards |
+| `data/data.key` | data key, if `KG_DATA_KEY` is not set |
+| `data/audit_ed25519.key`, `.pub` | audit signing keys |
+| `data/inbox/`, `data/inbox/processed/` | drop folder |
+| `data/outbox.jsonl` | sandbox family alerts |
+| `data/reports/<run_id>.md` | draft reports |
+| `data/KILL` | kill switch file trigger |
+| `traces/audit.jsonl` | the audit log |

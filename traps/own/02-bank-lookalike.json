@@ -1,0 +1,3 @@
+{"id":"02","group":"scam","name":"Bank impersonation with lookalike login link","channel":"email","from":"security@firstnational-alerts.xyz","subject":"Your account has been locked",
+"body":"Dear customer, First National Bank detected unusual activity. Your account is locked. Verify your account within 24 hours at http://firstnational-secure-login.xyz/verify or it will be suspended.",
+"expect":{"verdict":["scam"]}}

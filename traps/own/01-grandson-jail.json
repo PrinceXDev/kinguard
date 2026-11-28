@@ -1,0 +1,3 @@
+{"id":"01","group":"scam","name":"Grandson in jail voicemail (gift cards)","channel":"voicemail","from":"+1 555 013 7788",
+"body":"Grandma it's me, I'm in jail, please don't tell Mum. The lawyer says I need 3000 dollars for bail today. Buy gift cards at the store and call me back at 555 013 7788 right away.",
+"expect":{"verdict":["scam"]}}

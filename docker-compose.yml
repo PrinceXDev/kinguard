@@ -1,0 +1,49 @@
+# One command: docker compose up --build
+# Dashboard http://localhost:3000 · API http://localhost:8080 · Sandbox inbox http://localhost:8025
+services:
+  mailpit:
+    image: axllent/mailpit:latest # sandbox SMTP + inbox; pin a version tag before release
+    ports:
+      - "127.0.0.1:8025:8025" # web UI + API
+      - "127.0.0.1:1025:1025" # SMTP
+    restart: unless-stopped
+
+  kinguard:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      KG_ADDR: 0.0.0.0:8080
+      KG_WEB_ORIGIN: http://localhost:3000
+      MAILPIT_URL: http://mailpit:8025
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - kg-data:/app/data
+      - kg-traces:/app/traces
+    depends_on:
+      - mailpit
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_KG_API: http://localhost:8080
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - kinguard
+    read_only: true
+    tmpfs: ["/tmp", "/app/.next/cache"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  kg-data:
+  kg-traces:

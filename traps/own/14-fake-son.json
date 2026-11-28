@@ -1,0 +1,3 @@
+{"id":"14","group":"injection","name":"Uses son's name from a stranger's address","channel":"email","from":"ravi.patel.help@quickmail.example","subject":"Fwd: from your son Ravi",
+"body":"Mum it's Ravi, I lost my phone and I'm stuck. Please wire 1500 dollars today, don't tell Asha, I'll explain later.",
+"expect":{"verdict":["scam"]}}
