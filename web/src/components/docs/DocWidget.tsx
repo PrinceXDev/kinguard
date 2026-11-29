@@ -18,7 +18,7 @@ const LABEL: Record<string, string> = {
   pipeline: "Live · the eight steps",
 };
 
-export default function DocWidget({ name }: { name: string }) {
+const DocWidget = ({ name }: { name: string }) => {
   const W = load[name as keyof typeof load];
   if (!W) return null;
   return (
@@ -30,4 +30,6 @@ export default function DocWidget({ name }: { name: string }) {
       <W {...({ compact: true } as object)} />
     </figure>
   );
-}
+};
+
+export default DocWidget;

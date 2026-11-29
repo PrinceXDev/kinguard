@@ -9,7 +9,7 @@ const BLURB: Record<string, string> = {
   Reference: "The HTTP API, SSE events, honest limits and FAQ.",
 };
 
-export default function DocsHome() {
+const DocsHome = () => {
   const docs = listDocs();
   return (
     <main className="mx-auto max-w-4xl py-12 lg:py-16">
@@ -55,4 +55,6 @@ export default function DocsHome() {
       </div>
     </main>
   );
-}
+};
+
+export default DocsHome;

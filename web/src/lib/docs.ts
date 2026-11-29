@@ -16,7 +16,7 @@ export type Segment = { type: "html"; html: string } | { type: "widget"; name: s
 export type TocItem = { id: string; text: string; depth: 2 | 3 };
 export type SearchEntry = { slug: string; title: string; group: string; heading: string; anchor: string; text: string };
 
-function parse(file: string) {
+const parse = (file: string) => {
   const src = fs.readFileSync(path.join(DIR, file), "utf8").replace(/\r\n/g, "\n");
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(src);
   const fm: Record<string, string> = {};
@@ -36,9 +36,9 @@ function parse(file: string) {
     minutes: Math.max(1, Math.round(words / 220)),
   };
   return { meta, body };
-}
+};
 
-export function listDocs(): DocMeta[] {
+export const listDocs = (): DocMeta[] => {
   if (!fs.existsSync(DIR)) return [];
   return fs
     .readdirSync(DIR)
@@ -48,14 +48,14 @@ export function listDocs(): DocMeta[] {
       const g = (GROUP_ORDER.indexOf(a.group) + 1 || 99) - (GROUP_ORDER.indexOf(b.group) + 1 || 99);
       return g || a.order - b.order || a.title.localeCompare(b.title);
     });
-}
+};
 
-export function getRaw(slug: string) {
+export const getRaw = (slug: string) => {
   if (!/^[a-z0-9-]+$/.test(slug)) return null;
   const file = `${slug}.md`;
   if (!fs.existsSync(path.join(DIR, file))) return null;
   return parse(file);
-}
+};
 
 export const slugify = (s: string) =>
   s
@@ -93,29 +93,29 @@ const highlighter = () =>
 
 const ALIASES: Record<string, string> = { sh: "bash", shell: "bash", console: "bash", ps1: "powershell", pwsh: "powershell", yml: "yaml", ts: "typescript", env: "ini", jsonl: "json" };
 
-async function highlight(code: string, lang: string) {
+const highlight = async (code: string, lang: string) => {
   const h = await highlighter();
   const l = ALIASES[lang] ?? lang;
   const known = h.getLoadedLanguages().includes(l);
   return h.codeToHtml(code, { lang: known ? l : "text", themes: { light: "github-light", dark: "github-dark-default" }, defaultColor: false });
-}
+};
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-function info(raw = "") {
+const info = (raw = "") => {
   const lang = raw.trim().split(/\s+/)[0] ?? "";
   const attrs: Record<string, string> = {};
   for (const m of raw.matchAll(/(\w+)="([^"]*)"/g)) attrs[m[1]] = m[2];
   return { lang: lang.includes("=") ? "" : lang, attrs };
-}
+};
 
 const COPY = `<button type="button" class="copy-btn" data-copy aria-label="Copy code">Copy</button>`;
 
-async function codeBlock(t: Tokens.Code) {
+const codeBlock = async (t: Tokens.Code) => {
   const { lang, attrs } = info(t.lang);
   return `<div class="code-block not-prose"><div class="code-head"><span>${esc(attrs.title ?? (lang || "text"))}</span>${COPY}</div>${await highlight(t.text, lang)}</div>`;
-}
+};
 
-async function tabGroup(group: Tokens.Code[]) {
+const tabGroup = async (group: Tokens.Code[]) => {
   const tabs = group.map((t, i) => {
     const { attrs } = info(t.lang);
     return `<button type="button" role="tab" class="code-tab" data-tab="${esc(attrs.tab)}" aria-selected="${i === 0}">${esc(attrs.tab)}</button>`;
@@ -124,11 +124,11 @@ async function tabGroup(group: Tokens.Code[]) {
     group.map(async (t, i) => `<div role="tabpanel" data-panel="${esc(info(t.lang).attrs.tab)}"${i ? " hidden" : ""}>${await highlight(t.text, info(t.lang).lang)}</div>`),
   );
   return `<div class="code-block not-prose" data-tabs><div class="code-head"><div class="code-tabs" role="tablist">${tabs.join("")}</div>${COPY}</div>${panels.join("")}</div>`;
-}
+};
 
 // ---- markdown → html -----------------------------------------------------------
 
-function makeMarked(toc: TocItem[], ids: Map<string, number>) {
+const makeMarked = (toc: TocItem[], ids: Map<string, number>) => {
   const md = new Marked({ gfm: true });
   md.use({
     renderer: {
@@ -159,9 +159,9 @@ function makeMarked(toc: TocItem[], ids: Map<string, number>) {
     },
   });
   return md;
-}
+};
 
-async function renderMarkdown(src: string, toc: TocItem[], ids: Map<string, number>) {
+const renderMarkdown = async (src: string, toc: TocItem[], ids: Map<string, number>) => {
   const md = makeMarked(toc, ids);
   const tokens = md.lexer(src);
   // Highlight every code token (also nested in lists) before parsing.
@@ -199,14 +199,14 @@ async function renderMarkdown(src: string, toc: TocItem[], ids: Map<string, numb
   }
   await Promise.all(jobs);
   return md.parser(out);
-}
+};
 
 const CALLOUT_TITLES: Record<string, string> = { note: "Note", tip: "Tip", warn: "Warning", danger: "Danger" };
 const CALLOUT_ICONS: Record<string, string> = { note: "ℹ", tip: "✦", warn: "▲", danger: "■" };
 
 // Cached: docs only change when the files do, and Shiki reads the clock,
 // which Cache Components forbids during an uncached prerender.
-export async function renderDoc(slug: string) {
+export const renderDoc = async (slug: string) => {
   "use cache";
   cacheLife("max");
   const doc = getRaw(slug);
@@ -249,10 +249,10 @@ export async function renderDoc(slug: string) {
   const all = listDocs();
   const idx = all.findIndex((d) => d.slug === slug);
   return { meta: doc.meta, raw: doc.body, segments, toc, prev: all[idx - 1] ?? null, next: all[idx + 1] ?? null };
-}
+};
 
 /** Section-level index for the ⌘K palette: one entry per page and per heading. */
-export function searchIndex(): SearchEntry[] {
+export const searchIndex = (): SearchEntry[] => {
   const out: SearchEntry[] = [];
   for (const d of listDocs()) {
     const raw = getRaw(d.slug)!.body.replace(/```[\s\S]*?```/g, " ").replace(/^:::.*$/gm, "").replace(/^::widget.*$/gm, "");
@@ -266,4 +266,4 @@ export function searchIndex(): SearchEntry[] {
     }
   }
   return out;
-}
+};

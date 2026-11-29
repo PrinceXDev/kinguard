@@ -9,16 +9,16 @@ const H = 270;
 const glyph: Record<string, string> = { phone: "☎", link_host: "⌘", sender: "@", sender_domain: "@", template: "≈" };
 const chan: Record<string, string> = { email: "EM", sms: "SMS", voicemail: "VM" };
 
-function short(s: string, n: number) {
+const short = (s: string, n: number) => {
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
-}
+};
 
-function day(iso: string) {
+const day = (iso: string) => {
   const d = new Date(iso);
   return isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
+};
 
-function layout(c: Campaign) {
+const layout = (c: Campaign) => {
   const shared = c.shared ?? [];
   const ind = shared.map((s, i) => ({ ...s, x: W / 2, y: shared.length === 1 ? H / 2 : 40 + ((H - 80) * i) / Math.max(1, shared.length - 1) }));
   // Runs alternate left and right of the shared column, oldest at the top.
@@ -26,11 +26,11 @@ function layout(c: Campaign) {
   const right = c.runs.filter((_, i) => i % 2 === 1);
   const place = (rs: typeof c.runs, x: number) => rs.map((r, i) => ({ ...r, x, y: rs.length === 1 ? H / 2 : 36 + ((H - 72) * i) / (rs.length - 1) }));
   return { ind, runs: [...place(left, 70), ...place(right, W - 70)] };
-}
+};
 
 // Scam Campaign Graph: messages that share a phone number, website, sender or
 // wording are drawn as one campaign, so the family sees one attacker, not N messages.
-export default function CampaignGraph({ tick, selected, onSelect }: { tick: number; selected?: string; onSelect: (runId: string) => void }) {
+const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: string; onSelect: (runId: string) => void }) => {
   const [graph, setGraph] = useState<Graph | null>(null);
   const token = useToken();
   // A chip choice holds only until another message is selected.
@@ -143,4 +143,6 @@ export default function CampaignGraph({ tick, selected, onSelect }: { tick: numb
       )}
     </div>
   );
-}
+};
+
+export default CampaignGraph;

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { STEPS } from "@/lib/content";
 
 /** Compact, clickable version of the eight-step pipeline for the docs. */
-export default function Pipeline() {
+const Pipeline = () => {
   const [i, setI] = useState(0);
   const [auto, setAuto] = useState(true);
   const card = useRef<HTMLDivElement>(null);
@@ -53,4 +53,6 @@ export default function Pipeline() {
       </div>
     </div>
   );
-}
+};
+
+export default Pipeline;

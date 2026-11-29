@@ -22,12 +22,12 @@ const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16)
 const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const enc = new TextEncoder();
-async function digest(e: Entry) {
+const digest = async (e: Entry) => {
   const body = JSON.stringify({ seq: e.seq, type: e.type, data: e.data, prev: e.prev, hash: "", sig: "" });
   return hex(await crypto.subtle.digest("SHA-256", enc.encode(body)));
-}
+};
 
-export default function AuditChain() {
+const AuditChain = () => {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [checks, setChecks] = useState<Check[]>([]);
   const [summary, setSummary] = useState<{ ok: boolean; text: string } | null>(null);
@@ -188,4 +188,6 @@ export default function AuditChain() {
       </div>
     </div>
   );
-}
+};
+
+export default AuditChain;

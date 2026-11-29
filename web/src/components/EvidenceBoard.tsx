@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { guardianPost, useAuth, verdictColor, type Callback, type Pending, type Run } from "@/lib/kinguard";
 import { approveFreeze } from "@/lib/passkey";
 
-export default function EvidenceBoard({ run, pending, parentName, onNeedToken, onFlash }: { run?: Run; pending: Pending[]; parentName: string; onNeedToken: () => boolean; onFlash: (m: string) => void }) {
+const EvidenceBoard = ({ run, pending, parentName, onNeedToken, onFlash }: { run?: Run; pending: Pending[]; parentName: string; onNeedToken: () => boolean; onFlash: (m: string) => void }) => {
   const auth = useAuth();
   const ring = useRef<SVGCircleElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -25,7 +25,7 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken, o
   const checks = pending.filter((p) => p.kind === "relative_check" && (p.status === "prepared" || p.run_id === run?.id));
   const tools = run ? Object.values(run.tools) : [];
 
-  async function approve(id: string) {
+  const approve = async (id: string) => {
     if (!onNeedToken()) return;
     try {
       setErr("");
@@ -39,9 +39,9 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken, o
     } catch (e) {
       setErr((e as Error).message);
     }
-  }
+  };
 
-  async function answer(id: string, a: "yes" | "no") {
+  const answer = async (id: string, a: "yes" | "no") => {
     if (!onNeedToken()) return;
     try {
       setErr("");
@@ -49,7 +49,7 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken, o
     } catch (e) {
       setErr((e as Error).message);
     }
-  }
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -151,12 +151,14 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken, o
       </div>
     </div>
   );
-}
+};
+
+export default EvidenceBoard;
 
 const sourceText = { card: "from the back of your card", directory: "from the official directory", family: "from your family list" } as const;
 
 // The one safe way back. The number never comes from the suspicious message.
-function SafeCallback({ cb }: { cb: Callback }) {
+const SafeCallback = ({ cb }: { cb: Callback }) => {
   const tel = cb.phone ? "tel:" + cb.phone.replace(/[^+\d]/g, "") : undefined;
   return (
     <div className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
@@ -177,4 +179,4 @@ function SafeCallback({ cb }: { cb: Callback }) {
       </div>
     </div>
   );
-}
+};

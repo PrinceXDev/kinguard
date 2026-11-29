@@ -21,7 +21,7 @@ export const viewport: Viewport = { themeColor: "#07080d", colorScheme: "dark li
 // Runs before paint so the docs theme never flashes (CSP allows inline scripts).
 const themeScript = `try{var t=localStorage.getItem("kg-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}`;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+const RootLayout = ({ children }: LayoutProps<"/">) => {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
@@ -30,4 +30,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full font-sans">{children}</body>
     </html>
   );
-}
+};
+
+export default RootLayout;

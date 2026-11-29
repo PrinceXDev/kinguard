@@ -11,7 +11,7 @@ const COLOR = { safe: "#46e6a0", suspicious: "#ffb547", scam: "#ff5468" } as con
 const ICON = { email: "✉", voicemail: "☏", sms: "✆" } as Record<string, string>;
 const RESULTS = DEMO_MESSAGES.map((m) => simulate({ channel: m.channel as "email", from: m.from, subject: m.subject, body: m.body }));
 
-function Body({ r, on }: { r: SimResult; on: boolean }) {
+const Body = ({ r, on }: { r: SimResult; on: boolean }) => {
   const parts: React.ReactNode[] = [];
   let at = 0;
   r.spans.forEach((s, i) => {
@@ -26,9 +26,9 @@ function Body({ r, on }: { r: SimResult; on: boolean }) {
   });
   parts.push(r.text.slice(at));
   return <>{parts}</>;
-}
+};
 
-export default function HeroInbox() {
+const HeroInbox = () => {
   const [items, setItems] = useState<Item[]>([]);
   const [toast, setToast] = useState<string>("");
   const n = useRef(0);
@@ -130,4 +130,6 @@ export default function HeroInbox() {
       </div>
     </div>
   );
-}
+};
+
+export default HeroInbox;

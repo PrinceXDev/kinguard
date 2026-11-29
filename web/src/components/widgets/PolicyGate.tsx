@@ -41,7 +41,7 @@ const ty = (id: string) => TOOLS.find((t) => t.id === id)!.y;
 const seg1 = (s: string, t: string) => `M 120 ${sy(s)} C 230 ${sy(s)}, 230 ${ty(t)}, ${GX - 14} ${ty(t)}`;
 const seg2 = (t: string) => `M ${GX + 14} ${ty(t)} L 500 ${ty(t)}`;
 
-export default function PolicyGate({ autoplay = true }: { autoplay?: boolean }) {
+const PolicyGate = ({ autoplay = true }: { autoplay?: boolean }) => {
   const [active, setActive] = useState<Scenario>(SCENARIOS[0]);
   const [killed, setKilled] = useState(false);
   const [outcome, setOutcome] = useState<null | { allow: boolean; rule: string }>(null);
@@ -238,5 +238,7 @@ export default function PolicyGate({ autoplay = true }: { autoplay?: boolean }) 
       </div>
     </div>
   );
-}
+};
+
+export default PolicyGate;
 

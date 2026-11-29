@@ -25,7 +25,7 @@ const PAGES = [
   },
 ];
 
-export function useCommandPalette() {
+export const useCommandPalette = () => {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -42,9 +42,9 @@ export function useCommandPalette() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return [open, setOpen] as const;
-}
+};
 
-export default function CommandPalette({
+const CommandPalette = ({
   entries,
   open,
   onOpenChange,
@@ -52,7 +52,7 @@ export default function CommandPalette({
   entries: SearchEntry[];
   open: boolean;
   onOpenChange: (o: boolean) => void;
-}) {
+}) => {
   const router = useRouter();
   const go = (href: string) => {
     onOpenChange(false);
@@ -134,4 +134,6 @@ export default function CommandPalette({
       </div>
     </Command.Dialog>
   );
-}
+};
+
+export default CommandPalette;

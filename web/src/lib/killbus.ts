@@ -22,12 +22,12 @@ export const killStore = {
 };
 
 /** Components register in-flight work here; kill() cancels it all synchronously. */
-export function onKill(fn: () => void) {
+export const onKill = (fn: () => void) => {
   cancelHooks.add(fn);
   return () => void cancelHooks.delete(fn);
-}
+};
 
-export function kill() {
+export const kill = () => {
   if (state.killed) return state;
   const t0 = performance.now();
   cancelHooks.forEach((f) => f());
@@ -38,13 +38,13 @@ export function kill() {
   state = { killed: true, at: Date.now(), tookMs: performance.now() - t0 };
   subs.forEach((f) => f());
   return state;
-}
+};
 
-export function rearm() {
+export const rearm = () => {
   engine.resume();
   gsap.globalTimeline.resume();
   lenisRef.current?.start();
   document.documentElement.classList.remove("kg-killed");
   state = { killed: false, at: 0, tookMs: state.tookMs };
   subs.forEach((f) => f());
-}
+};

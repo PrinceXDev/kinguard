@@ -4,7 +4,7 @@ import { animate, stagger } from "animejs";
 import { useEffect, useRef, useState } from "react";
 import { apiGet, guardianPost, useToken, kindName, type MemoryItem, type Recall } from "@/lib/kinguard";
 
-function ago(iso: string) {
+const ago = (iso: string) => {
   const ms = Date.now() - new Date(iso).getTime();
   if (isNaN(ms)) return "";
   const m = Math.round(ms / 60_000);
@@ -12,11 +12,11 @@ function ago(iso: string) {
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
-}
+};
 
 // Household Scam Memory: what this family has already been hit with, and
 // whether the selected message matches any of it.
-export default function ScamMemory({ recall, tick, onNeedToken }: { recall?: Recall; tick: number; onNeedToken: () => boolean }) {
+const ScamMemory = ({ recall, tick, onNeedToken }: { recall?: Recall; tick: number; onNeedToken: () => boolean }) => {
   const [items, setItems] = useState<MemoryItem[]>([]);
   const token = useToken();
   const [err, setErr] = useState("");
@@ -39,7 +39,7 @@ export default function ScamMemory({ recall, tick, onNeedToken }: { recall?: Rec
     animate(box.current.querySelectorAll("li"), { opacity: [0, 1], translateX: [16, 0], delay: stagger(70, { start: 150 }), duration: 400 });
   }, [recall]);
 
-  async function forget(it: MemoryItem) {
+  const forget = async (it: MemoryItem) => {
     if (!onNeedToken()) return;
     try {
       setErr("");
@@ -47,7 +47,7 @@ export default function ScamMemory({ recall, tick, onNeedToken }: { recall?: Rec
     } catch (e) {
       setErr((e as Error).message);
     }
-  }
+  };
 
   return (
     <div className="panel p-4">
@@ -97,4 +97,6 @@ export default function ScamMemory({ recall, tick, onNeedToken }: { recall?: Rec
       {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
     </div>
   );
-}
+};
+
+export default ScamMemory;

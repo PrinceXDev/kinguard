@@ -6,20 +6,20 @@ import { unfreezeCard } from "@/lib/passkey";
 
 const statusColor: Record<string, string> = { active: "var(--amber)", undone: "var(--muted)", expired: "var(--muted)", committed: "var(--green)" };
 
-function until(iso: string) {
+const until = (iso: string) => {
   if (!iso) return "until undone";
   const ms = new Date(iso).getTime() - Date.now();
   if (ms <= 0) return "lapsing now";
   const h = Math.round(ms / 3_600_000);
   return h >= 48 ? `lapses in ${Math.round(h / 24)} days` : `lapses in ${Math.max(1, h)} h`;
-}
+};
 
 // Reversible Protection Ledger: every protective action, why, and one-tap undo.
-export default function Ledger({ entries, onNeedToken, family }: { entries: LedgerEntry[]; onNeedToken: () => boolean; family?: AgentInfo["family"] }) {
+const Ledger = ({ entries, onNeedToken, family }: { entries: LedgerEntry[]; onNeedToken: () => boolean; family?: AgentInfo["family"] }) => {
   const [err, setErr] = useState("");
   const auth = useAuth();
 
-  async function undo(e: LedgerEntry) {
+  const undo = async (e: LedgerEntry) => {
     if (!onNeedToken()) return;
     try {
       setErr("");
@@ -29,7 +29,7 @@ export default function Ledger({ entries, onNeedToken, family }: { entries: Ledg
     } catch (e) {
       setErr((e as Error).message);
     }
-  }
+  };
 
   return (
     <div className="panel p-4">
@@ -68,4 +68,6 @@ export default function Ledger({ entries, onNeedToken, family }: { entries: Ledg
       {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
     </div>
   );
-}
+};
+
+export default Ledger;

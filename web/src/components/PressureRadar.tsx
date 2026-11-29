@@ -8,15 +8,15 @@ const SIZE = 220;
 const C = SIZE / 2;
 const R = 78;
 
-function point(i: number, n: number, r: number) {
+const point = (i: number, n: number, r: number) => {
   const a = (Math.PI * 2 * i) / n - Math.PI / 2;
   return [C + Math.cos(a) * r, C + Math.sin(a) * r];
-}
+};
 
 const levelColor = { low: "var(--green)", medium: "var(--amber)", high: "var(--red)" } as const;
 
 // Manipulation-Pressure radar: eight tactics, how hard the message pushes on each.
-export default function PressureRadar({ pressure }: { pressure?: Pressure }) {
+const PressureRadar = ({ pressure }: { pressure?: Pressure }) => {
   const shape = useRef<SVGPolygonElement>(null);
   const bars = useRef<HTMLUListElement>(null);
   const signals = pressure?.signals ?? [];
@@ -85,4 +85,6 @@ export default function PressureRadar({ pressure }: { pressure?: Pressure }) {
       )}
     </div>
   );
-}
+};
+
+export default PressureRadar;

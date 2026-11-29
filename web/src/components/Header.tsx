@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { AgentInfo, Member, Role, State } from "@/lib/kinguard";
 
-function Counter({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) {
+const Counter = ({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) => {
   const el = useRef<HTMLSpanElement>(null);
   const prev = useRef(0);
   useEffect(() => {
@@ -28,11 +28,11 @@ function Counter({ value, label, color, fmt }: { value: number; label: string; c
       <span className="label">{label}</span>
     </div>
   );
-}
+};
 
 const usd = (n: number) => `$${n.toFixed(3)}`;
 
-export default function Header({ state, info, connected, onKill, onResume, onDemo, onUnlock, onLock, role, member }: {
+const Header = ({ state, info, connected, onKill, onResume, onDemo, onUnlock, onLock, role, member }: {
   state: State;
   info: AgentInfo | null;
   connected: boolean;
@@ -43,7 +43,7 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
   onLock: () => void;
   role: Role;
   member: Member | null;
-}) {
+}) => {
   return (
     <header className="panel flex flex-wrap items-center gap-6 px-5 py-4">
       <Link href="/" aria-label="Kinguard home" className="flex items-center gap-3">
@@ -119,4 +119,6 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
       </div>
     </header>
   );
-}
+};
+
+export default Header;

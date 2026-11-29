@@ -6,17 +6,17 @@ import DocWidget from "@/components/docs/DocWidget";
 import Toc from "@/components/docs/Toc";
 import { listDocs, renderDoc } from "@/lib/docs";
 
-export function generateStaticParams() {
+export const generateStaticParams = () => {
   return listDocs().map((d) => ({ slug: d.slug }));
-}
+};
 
-export async function generateMetadata({ params }: PageProps<"/docs/[slug]">): Promise<Metadata> {
+export const generateMetadata = async ({ params }: PageProps<"/docs/[slug]">): Promise<Metadata> => {
   const { slug } = await params;
   const d = listDocs().find((x) => x.slug === slug);
   return d ? { title: d.title, description: d.description } : {};
-}
+};
 
-export default async function DocPage({ params }: PageProps<"/docs/[slug]">) {
+const DocPage = async ({ params }: PageProps<"/docs/[slug]">) => {
   const { slug } = await params;
   const doc = await renderDoc(slug);
   if (!doc) notFound();
@@ -60,4 +60,6 @@ export default async function DocPage({ params }: PageProps<"/docs/[slug]">) {
       </aside>
     </div>
   );
-}
+};
+
+export default DocPage;

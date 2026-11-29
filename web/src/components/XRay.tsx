@@ -14,12 +14,12 @@ const COLORS: Record<string, string> = {
   urgency: "rgba(124,108,255,0.18)",
 };
 
-function kind(label: string) {
+const kind = (label: string) => {
   return label.startsWith("ask:") ? "ask" : label;
-}
+};
 
 // Flattens overlapping spans into segments; the most dangerous label wins.
-function segments(text: string, spans: Span[]) {
+const segments = (text: string, spans: Span[]) => {
   const n = text.length;
   const best: (string | null)[] = new Array(n).fill(null);
   for (const s of spans) {
@@ -37,9 +37,9 @@ function segments(text: string, spans: Span[]) {
     i = j;
   }
   return out;
-}
+};
 
-export default function XRay({ run }: { run?: Run }) {
+const XRay = ({ run }: { run?: Run }) => {
   const box = useRef<HTMLDivElement>(null);
   const scan = useRef<HTMLDivElement>(null);
   const segs = useMemo(() => (run ? segments(run.text, run.spans) : []), [run]);
@@ -96,4 +96,6 @@ export default function XRay({ run }: { run?: Run }) {
       </div>
     </div>
   );
-}
+};
+
+export default XRay;

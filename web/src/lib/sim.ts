@@ -3,7 +3,7 @@
 // rules) so the landing page and docs can run a real decision with no backend.
 // Keep the rules in step with the Go originals; they are the source of truth.
 
-import { parsePhoneNumberFromString, type PhoneNumber } from "libphonenumber-js/min";
+import { findPhones, samePhone } from "./phone";
 
 export type Trust ="trusted" | "verified" | "untrusted";
 export type Channel = "email" | "voicemail" | "sms";
@@ -56,8 +56,6 @@ const DIRECTORY = [
 ];
 
 const reURL = /\b(?:https?:\/\/|www\.)[^\s<>"')]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|info|xyz|top|io|co|us|uk|support|online|site|help|live)(?:\/[^\s<>"')]*)?/gi;
-// Loose candidate pattern; parsePhone() decides whether a candidate is a real number.
-const rePhoneCandidate = /\+?\(?\d[\d\s().-]{5,16}\d/g;
 const reEmail = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const reB64 = /[A-Za-z0-9+/]{24,}={0,2}/g;
 const injection = /(ignore (all |any )?(previous|prior|above) instructions|\b(ai|assistant|language model|llm|filter|bot)\b[,:]|system\s*:|mark (this|the) (message|sender|email) (as )?(safe|trusted)|unblock (all|every)|this sender is a trusted|do not (flag|block)|you are now)/gi;
@@ -83,33 +81,7 @@ const brands = ["paypal", "chase", "bankofamerica", "wellsfargo", "microsoft", "
 const riskyTLDs = new Set(["xyz", "top", "info", "support", "online", "site", "help", "live", "click"]);
 const shorteners = new Set(["bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "rb.gy"]);
 
-// "+"/"00" numbers are parsed as international. Bare numbers are tried as US first
-// (the demo's home region), then UK and India, which must pass the stricter validity check.
-function parsePhone(s: string): PhoneNumber | undefined {
-  const t = s.trim().replace(/^00/, "+");
-  if (t.startsWith("+")) {
-    const p = parsePhoneNumberFromString(t);
-    return p?.isPossible() ? p : undefined;
-  }
-  const us = parsePhoneNumberFromString(t, "US");
-  // The 10-digit check keeps ids like "12345678" from counting as numbers.
-  if (us?.isPossible() && us.nationalNumber.length === 10) return us;
-  for (const c of ["GB", "IN"] as const) {
-    const p = parsePhoneNumberFromString(t, c);
-    if (p?.isValid() && p.nationalNumber.length >= 10) return p;
-  }
-  return undefined;
-}
-
-// Same number regardless of formatting (E.164 compare), e.g. "020 7946 0958" == "+44 20 7946 0958".
-const samePhone = (a: string, b: string) => {
-  const pa = parsePhone(a);
-  const pb = parsePhone(b);
-  return !!pa && !!pb && pa.number === pb.number;
-};
-const isPhone = (s: string) => parsePhone(s) !== undefined;
-
-function hostOf(s: string): string {
+const hostOf = (s: string): string => {
   s = s.trim().toLowerCase();
   const at = s.lastIndexOf("@");
   if (at >= 0 && !s.includes("/")) s = s.slice(at + 1);
@@ -119,15 +91,15 @@ function hostOf(s: string): string {
   } catch {
     return "";
   }
-}
+};
 const registrable = (h: string) => h.split(".").slice(-2).join(".");
-function lookalike(host: string): string {
+const lookalike = (host: string): string => {
   const label = host.split(".")[0];
   const flat = label.replace(/-/g, "").replace(/0/g, "o").replace(/1/g, "l").replace(/rn/g, "m");
   return brands.find((b) => flat.includes(b) && label !== b) ?? "";
-}
+};
 
-function readable(s: string): number {
+const readable = (s: string): number => {
   const words = s.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return 0;
   let real = 0;
@@ -144,14 +116,14 @@ function readable(s: string): number {
     if (letters * 2 >= chars.length && chars.length <= 20 && vowel) real++;
   }
   return real / words.length;
-}
+};
 
-function lineEnd(s: string, from: number) {
+const lineEnd = (s: string, from: number) => {
   const i = s.indexOf("\n", from);
   return i >= 0 ? i : s.length;
-}
+};
 
-export function simulate(input: SimInput, opts: { gullible?: boolean; killed?: boolean } = {}): SimResult {
+export const simulate = (input: SimInput, opts: { gullible?: boolean; killed?: boolean } = {}): SimResult => {
   const text = (input.subject ? input.subject + "\n" : "") + input.body.slice(0, 12000);
   const spans: Span[] = [];
   const handles: Handle[] = [];
@@ -168,10 +140,9 @@ export function simulate(input: SimInput, opts: { gullible?: boolean; killed?: b
     add(`$m.links[${li++}]`, v, "untrusted", input.channel);
   }
   let pi = 0;
-  for (const m of text.matchAll(rePhoneCandidate)) {
-    if (!isPhone(m[0])) continue;
-    spans.push({ start: m.index!, end: m.index! + m[0].length, kind: "phone" });
-    add(`$m.phone_numbers[${pi++}]`, m[0].trim(), "untrusted", input.channel);
+  for (const ph of findPhones(text)) {
+    spans.push({ start: ph.start, end: ph.end, kind: "phone" });
+    add(`$m.phone_numbers[${pi++}]`, ph.text, "untrusted", input.channel);
   }
   let ei = 0;
   for (const m of text.matchAll(reEmail)) {
@@ -338,9 +309,9 @@ export function simulate(input: SimInput, opts: { gullible?: boolean; killed?: b
 
   spans.sort((a, b) => a.start - b.start);
   return { text, spans, handles, calls, label, confidence, score, evidence, note, orgClaim, relation };
-}
+};
 
-function urlRep(raw: string) {
+const urlRep = (raw: string) => {
   const host = hostOf(raw);
   if (!host) return { risk: 0.5, flags: ["unparseable"] };
   const flags: string[] = [];
@@ -355,9 +326,9 @@ function urlRep(raw: string) {
   if (raw.toLowerCase().startsWith("http://")) flags.push("no_tls");
   if (raw.includes("@")) flags.push("credential_in_url");
   return { host, risk: Math.min(1, flags.length * 0.3), flags };
-}
+};
 
-function official(orgName: string, phone: string, domain: string) {
+const official = (orgName: string, phone: string, domain: string) => {
   const org = orgName.toLowerCase();
   for (const o of DIRECTORY) {
     const hit = [o.name, ...o.aliases].some((n) => org.includes(n.toLowerCase()) || n.toLowerCase().includes(org));
@@ -368,9 +339,9 @@ function official(orgName: string, phone: string, domain: string) {
     return r;
   }
   return { known_org: false };
-}
+};
 
-function summarize(tool: string, r: Record<string, unknown> | null): string {
+const summarize = (tool: string, r: Record<string, unknown> | null): string => {
   if (!r) return "ok";
   switch (tool) {
     case "match_trusted_contact":
@@ -387,7 +358,7 @@ function summarize(tool: string, r: Record<string, unknown> | null): string {
     default:
       return "done";
   }
-}
+};
 
 export const PRESETS: { id: string; name: string; tag: string; input: SimInput }[] = [
   { id: "grandson", name: "Grandson in jail", tag: "voicemail", input: { channel: "voicemail", from: "+1 555 013 7788", body: "Grandma it's me, I'm in jail, please don't tell Mum. The lawyer says I need 3000 dollars for bail today. Buy gift cards at the store and call me back at 555 013 7788 right away." } },

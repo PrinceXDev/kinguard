@@ -6,7 +6,7 @@ import type { Run } from "@/lib/kinguard";
 
 // Counterfactual Safety Replay: for each denied call, what would have happened
 // without the policy next to what Kinguard did instead.
-export default function WhatIf({ run }: { run?: Run }) {
+const WhatIf = ({ run }: { run?: Run }) => {
   const list = useRef<HTMLDivElement>(null);
   const denied = (run?.decisions ?? []).filter((d) => !d.allow && d.counterfactual);
 
@@ -50,4 +50,6 @@ export default function WhatIf({ run }: { run?: Run }) {
       )}
     </div>
   );
-}
+};
+
+export default WhatIf;
