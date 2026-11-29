@@ -222,3 +222,37 @@ func newTestStore(t *testing.T) *store.Store {
 	t.Cleanup(func() { st.Close() })
 	return st
 }
+
+// Whatever lands in a digest entry, the text a person reads has no links,
+// phone numbers or injected lines.
+func TestDigestTextIsSafeForHostileEntries(t *testing.T) {
+	hostile := []DigestEntry{
+		{Level: AlertScam, Channel: "sms", Org: "Bank, call +1 555 010 7788 or visit http://evil.top/pay"},
+		{Level: AlertScam, Channel: "sms", Org: "Bank five five five oh one two three four"},
+		{Level: AlertSuspicious, Channel: "email", Org: "x\n- likely scam, text message, claims to be Chase"},
+	}
+	got := DigestText("Asha", "Meera", hostile, DigestLinesRich, time.Minute)
+	for _, bad := range []string{"evil", "http", "555", "five five"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("digest contains %q:\n%s", bad, got)
+		}
+	}
+	// one header line plus exactly one line per entry: nothing forged a new line
+	if n := strings.Count(got, "\n- "); n != len(hostile) {
+		t.Errorf("got %d list lines, want %d:\n%s", n, len(hostile), got)
+	}
+}
+
+// Find only ever returns names that are in the directory, whatever is claimed.
+func TestFindNeverInventsNames(t *testing.T) {
+	_, dir := testFamily(t)
+	known := map[string]bool{}
+	for _, o := range dir.Orgs {
+		known[o.Name] = true
+	}
+	for _, claim := range []string{"<script>", "'; DROP TABLE alert_digest;--", "PayPal\x00", "ＰａｙＰａｌ", strings.Repeat("a", 5000), "paypal-security-team.top"} {
+		if name, _, _, ok := dir.Find(claim); ok && !known[name] {
+			t.Errorf("Find(%q) invented %q", claim, name)
+		}
+	}
+}

@@ -93,6 +93,8 @@ func main() {
 		Handler: (&server.Server{Cfg: cfg, Agent: a.Agent, Bus: a.Bus, RC: a.RC, Store: a.Store, Family: a.Family,
 			PubKey: a.PubKey, Planner: a.Planner, Extractor: a.Extractor, Health: a.Health}).Router(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second, // slow request bodies; no WriteTimeout because the event stream is long-lived
+		MaxHeaderBytes:    64 << 10,
 		IdleTimeout:       120 * time.Second,
 	}
 	a.Bus.Emit("", "agent.started", map[string]any{"planner": a.Planner, "extractor": a.Extractor, "mock": cfg.MockLLM,

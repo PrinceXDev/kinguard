@@ -46,8 +46,15 @@ func (a *Agent) sendDigest(b store.DigestBatch, now time.Time) {
 		return
 	}
 	_ = a.st.ClearDigest(b.MemberKey, b.MaxID)
-	a.bus.Emit("", "alert.digest", map[string]any{"member": m.Key, "levels": b.Levels, "alerts": items, "via": via})
+	// The audit chain keeps a bounded list; levels and total still cover every alert.
+	audited := items
+	if len(audited) > maxAuditedAlerts {
+		audited = audited[:maxAuditedAlerts]
+	}
+	a.bus.Emit("", "alert.digest", map[string]any{"member": m.Key, "levels": b.Levels, "total": len(items), "alerts": audited, "via": via})
 }
+
+const maxAuditedAlerts = 50
 
 func digestEntries(in []store.DigestItem) []tools.DigestEntry {
 	out := make([]tools.DigestEntry, len(in))

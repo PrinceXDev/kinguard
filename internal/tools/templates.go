@@ -202,7 +202,9 @@ func orgWords(org string) string {
 	if org == "" {
 		return "no known organisation claimed"
 	}
-	return "claims to be " + org
+	// Org should already be a directory name; strip links and numbers anyway so
+	// a bad row can never deliver a scammer's callback.
+	return "claims to be " + SafeText(org, 80)
 }
 
 // ApprovalText asks a family member to approve a prepared card freeze.
