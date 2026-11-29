@@ -77,29 +77,16 @@ func (s *Store) PurgedCount() (int64, error) {
 }
 
 // ensureColumn adds a column to a table created by an older version.
+// table, column and decl are compile-time constants from this package, never
+// user input; ALTER TABLE cannot take them as bound parameters.
 func ensureColumn(db *sql.DB, table, column, decl string) error {
-	rows, err := db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
-	if err != nil {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n); err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var (
-			cid, notNull, pk int
-			name, typ        string
-			def              sql.NullString
-		)
-		if err := rows.Scan(&cid, &name, &typ, &notNull, &def, &pk); err != nil {
-			return err
-		}
-		if name == column {
-			return nil
-		}
+	if n > 0 {
+		return nil
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
-	_, err = db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, decl))
+	_, err := db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, decl)) // #nosec G201 -- constant identifiers, see above
 	return err
 }
