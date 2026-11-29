@@ -54,6 +54,9 @@ type Agent struct {
 	EscalateAfter time.Duration
 	// DigestEvery is how long a held-back alert waits before the digest.
 	DigestEvery time.Duration
+	// Now is the clock for the escalation ladder and digests; tests move it
+	// instead of sleeping.
+	Now func() time.Time
 }
 
 type Config struct {
@@ -84,7 +87,7 @@ func New(c Config) *Agent {
 	a := &Agent{ext: c.Extractor, planner: c.Planner, reg: c.Registry, pol: c.Policy, bus: c.Bus, rc: c.Runctl,
 		st: c.Store, fam: c.Family, RunTimeout: 90 * time.Second, ApprovalTimeout: c.ApprovalTimeout, sem: make(chan struct{}, c.MaxParallel), canary: newCanaries(),
 		excl: memory.NewExcluder(c.Family, c.Directory), dir: c.Directory, authservID: c.AuthservID,
-		notifier: c.Notifier, EscalateAfter: c.EscalateAfter, DigestEvery: c.DigestEvery}
+		notifier: c.Notifier, EscalateAfter: c.EscalateAfter, DigestEvery: c.DigestEvery, Now: time.Now}
 	if a.DigestEvery <= 0 {
 		a.DigestEvery = 30 * time.Minute
 	}

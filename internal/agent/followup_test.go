@@ -91,8 +91,10 @@ func pendingFreeze(t *testing.T, a *app.App) string {
 func TestEscalationLadderSkipsQuietHours(t *testing.T) {
 	a := buildEnv(t, map[string]string{
 		"KG_FAMILY_FILE":    familyFile(t, map[string]string{"son": quietNow()}),
-		"KG_ESCALATE_AFTER": "60ms",
+		"KG_ESCALATE_AFTER": "10m",
 	})
+	var skew time.Duration // moved forward instead of sleeping, so a slow machine cannot reorder steps
+	a.Agent.Now = func() time.Time { return time.Now().Add(skew) }
 	if _, err := a.Agent.Handle(extract.Message{ID: "e1", Channel: "voicemail", From: "+1 555 088 5555", Body: cardScam}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestEscalationLadderSkipsQuietHours(t *testing.T) {
 	if got := approvalsTo(t, a); len(got) != 1 {
 		t.Fatalf("escalated before its time: %v", got)
 	}
-	time.Sleep(150 * time.Millisecond)
+	skew = 25 * time.Minute // two steps on, still inside the 30 min approval window
 	a.Agent.Escalate()
 	a.Agent.Escalate() // idempotent: nobody is asked twice
 	if got := approvalsTo(t, a); len(got) != 2 || got[1] != "Tara" {
@@ -173,7 +175,7 @@ func alertsTo(t *testing.T, a *app.App, name string) (alerts, digests int) {
 
 // A flood of scams becomes a few alerts and one digest, not a flood of pings.
 func TestAlertBudgetHoldsTheRestForADigest(t *testing.T) {
-	a := buildEnv(t, map[string]string{"KG_ALERT_BUDGET": "2", "KG_DIGEST_EVERY": "1ms"})
+	a := buildEnv(t, map[string]string{"KG_ALERT_BUDGET": "2", "KG_DIGEST_EVERY": "30m"})
 	for i := 0; i < 5; i++ {
 		body := fmt.Sprintf("Your package is held. Pay a %d dollar fee with gift cards today or it is returned: http://parcel-fee-%d.top/pay", 3+i, i)
 		if _, err := a.Agent.Handle(extract.Message{ID: fmt.Sprintf("f%d", i), Channel: "sms", From: fmt.Sprintf("+1 555 077 00%02d", i), Body: body}); err != nil {
@@ -183,7 +185,11 @@ func TestAlertBudgetHoldsTheRestForADigest(t *testing.T) {
 	if al, dg := alertsTo(t, a, "Asha"); al != 2 || dg != 0 {
 		t.Fatalf("before flush: alerts=%d digests=%d, want 2 and 0", al, dg)
 	}
-	time.Sleep(5 * time.Millisecond)
+	a.Agent.FlushDigests() // too early: the oldest held alert has not waited 30 min
+	if _, dg := alertsTo(t, a, "Asha"); dg != 0 {
+		t.Fatal("digest sent before its time")
+	}
+	a.Agent.Now = func() time.Time { return time.Now().Add(31 * time.Minute) }
 	a.Agent.FlushDigests()
 	a.Agent.FlushDigests() // nothing left to send
 	al, dg := alertsTo(t, a, "Asha")

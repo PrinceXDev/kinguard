@@ -130,7 +130,7 @@ Read next:
   README.md                        what it does, and the honest limits
   SAFETY.md                        every control, and the file that enforces it
   internal/policy/kinguard.cedar   the whole policy, 48 lines
-  tests/trap-results.md            25 hostile cases, what was denied and why
+  tests/trap-results.md            28 hostile cases, what was denied and why
   traces/soak-judge.md             the unattended run this script just did
 
 Watch it live:

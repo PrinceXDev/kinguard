@@ -58,7 +58,7 @@ func (a *Agent) escalateAction(p store.Pending) {
 	if err != nil {
 		return // no longer prepared
 	}
-	now := time.Now()
+	now := a.Now()
 	ladder := a.ladder()
 	due := 1 // the first person is asked as soon as the freeze is prepared
 	if a.EscalateAfter > 0 {

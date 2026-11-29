@@ -19,7 +19,7 @@ func (a *Agent) FlushDigests() {
 	if err != nil {
 		return
 	}
-	now := time.Now()
+	now := a.Now()
 	for _, b := range batches {
 		if now.Sub(b.Oldest) < a.DigestEvery {
 			continue
