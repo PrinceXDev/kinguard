@@ -255,6 +255,15 @@ func TestAlertBudgetHoldsTheRestForADigest(t *testing.T) {
 		if strings.Contains(m["text"], "Digest for") && !strings.Contains(m["text"], "3 more message(s)") {
 			t.Fatalf("digest should cover the 3 held alerts: %s", m["text"])
 		}
+		if strings.Contains(m["text"], "Digest for") {
+			// One line per held alert: level, channel, organisation; never message text.
+			if n := strings.Count(m["text"], "\n- likely scam, "); n != 3 {
+				t.Fatalf("digest should list 3 alerts, got %d: %s", n, m["text"])
+			}
+			if strings.Contains(m["text"], "parcel-fee") || strings.Contains(m["text"], "gift cards") {
+				t.Fatalf("digest leaks message text: %s", m["text"])
+			}
+		}
 	}
 	if !strings.Contains(auditText(t, a), `"alert.digest"`) {
 		t.Fatal("digest missing from the signed chain")

@@ -107,21 +107,31 @@ func (s *Store) ReleaseAlert(id int64) error {
 	return err
 }
 
-func (s *Store) AddDigest(memberKey, level, runID string) error {
-	_, err := s.db.Exec(`INSERT INTO alert_digest(member_key,level,run_id,at) VALUES(?,?,?,?)`, memberKey, level, runID, time.Now().UnixNano())
+// AddDigest holds one alert. channel and org are enum / directory-resolved
+// values only (never message text); org is "" when no known organisation was claimed.
+func (s *Store) AddDigest(memberKey, level, runID, channel, org string) error {
+	_, err := s.db.Exec(`INSERT INTO alert_digest(member_key,level,run_id,at,channel,org) VALUES(?,?,?,?,?,?)`, memberKey, level, runID, time.Now().UnixNano(), channel, org)
 	return err
+}
+
+// DigestItem is one held alert.
+type DigestItem struct {
+	Level   string
+	Channel string
+	Org     string
 }
 
 // DigestBatch is everything held back for one member.
 type DigestBatch struct {
 	MemberKey string
 	Levels    map[string]int
+	Items     []DigestItem // oldest first
 	Oldest    time.Time
 	MaxID     int64
 }
 
 func (s *Store) PendingDigests() ([]DigestBatch, error) {
-	rows, err := s.db.Query(`SELECT member_key,level,COUNT(*),MIN(at),MAX(id) FROM alert_digest GROUP BY member_key,level ORDER BY member_key`)
+	rows, err := s.db.Query(`SELECT member_key,level,channel,org,at,id FROM alert_digest ORDER BY member_key,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -129,24 +139,24 @@ func (s *Store) PendingDigests() ([]DigestBatch, error) {
 	byMember := map[string]*DigestBatch{}
 	var order []string
 	for rows.Next() {
-		var key, level string
-		var n int
-		var oldest, maxID int64
-		if err := rows.Scan(&key, &level, &n, &oldest, &maxID); err != nil {
+		var key, level, channel, org string
+		var at, id int64
+		if err := rows.Scan(&key, &level, &channel, &org, &at, &id); err != nil {
 			return nil, err
 		}
 		b := byMember[key]
 		if b == nil {
-			b = &DigestBatch{MemberKey: key, Levels: map[string]int{}, Oldest: time.Unix(0, oldest)}
+			b = &DigestBatch{MemberKey: key, Levels: map[string]int{}, Oldest: time.Unix(0, at)}
 			byMember[key] = b
 			order = append(order, key)
 		}
-		b.Levels[level] += n
-		if t := time.Unix(0, oldest); t.Before(b.Oldest) {
+		b.Levels[level]++
+		b.Items = append(b.Items, DigestItem{Level: level, Channel: channel, Org: org})
+		if t := time.Unix(0, at); t.Before(b.Oldest) {
 			b.Oldest = t
 		}
-		if maxID > b.MaxID {
-			b.MaxID = maxID
+		if id > b.MaxID {
+			b.MaxID = id
 		}
 	}
 	out := make([]DigestBatch, 0, len(order))

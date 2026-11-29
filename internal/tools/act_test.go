@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kinguard/kinguard/internal/family"
+	"github.com/kinguard/kinguard/internal/store"
 	"github.com/kinguard/kinguard/internal/taint"
 )
 
@@ -152,4 +154,71 @@ func TestSubmitVerdictRejectsNonFiniteOrOutOfRangeConfidence(t *testing.T) {
 			t.Errorf("confidence %q was refused: %v", conf, err)
 		}
 	}
+}
+
+func TestFindMatchesWholeWordsOnly(t *testing.T) {
+	_, dir := testFamily(t)
+	for claim, want := range map[string]string{
+		"PayPal":                  "PayPal",
+		"First National Bank Ltd": "First National Bank",
+		"the IRS":                 "IRS",
+		"Shirsh Corp":             "", // "irs" inside a word
+		"a":                       "",
+		"":                        "",
+	} {
+		if got, _, _, _ := dir.Find(claim); got != want {
+			t.Errorf("Find(%q) = %q, want %q", claim, got, want)
+		}
+	}
+}
+
+func TestDigestTextListsAlertsWithoutMessageText(t *testing.T) {
+	items := []DigestEntry{
+		{Level: AlertScam, Channel: "sms", Org: "PayPal"},
+		{Level: AlertSuspicious, Channel: "email"},
+		{Level: "evil http://x.top", Channel: "call 555", Org: ""},
+	}
+	got := DigestText("Asha", "Meera", items, 2, 31*time.Minute)
+	for _, want := range []string{"- likely scam, text message, claims to be PayPal", "- suspicious, email, no known organisation claimed", "…and 1 more."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("digest missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(DigestText("Asha", "Meera", items, 5, time.Minute), "evil") || strings.Contains(DigestText("Asha", "Meera", items, 5, time.Minute), "555") {
+		t.Error("unknown level/channel text reached the digest")
+	}
+}
+
+// A held alert stores the directory's own name, never the claimed text.
+func TestHeldAlertStoresDirectoryOrgOnly(t *testing.T) {
+	fam, dir := testFamily(t)
+	st := newTestStore(t)
+	tool := alertFamily{fam: fam, n: &captureNotifier{}, st: st, dir: dir, budget: 1}
+	run := func(org string) {
+		c := call(map[string]string{"recipient": "guardian", "level": "scam"})
+		c.Facts = Facts{Channel: "sms", ClaimedOrg: org}
+		if _, err := tool.Run(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("PayPal") // takes the one slot
+	run("paypal security team, call 555 0100")
+	run("Totally Real Bank")
+	bs, err := st.PendingDigests()
+	if err != nil || len(bs) != 1 || len(bs[0].Items) != 2 {
+		t.Fatalf("batches %+v err %v", bs, err)
+	}
+	if bs[0].Items[0].Org != "PayPal" || bs[0].Items[1].Org != "" {
+		t.Fatalf("orgs %+v", bs[0].Items)
+	}
+}
+
+func newTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "k.db"), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
 }

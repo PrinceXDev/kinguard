@@ -28,12 +28,20 @@ func (a *Agent) FlushDigests() {
 			_ = a.st.ClearDigest(b.MemberKey, b.MaxID)
 			continue
 		}
-		via, err := a.deliver(m, tools.DigestText(m.Name, a.fam.ParentName, b.Levels, now.Sub(b.Oldest)), "")
+		items := make([]tools.DigestEntry, len(b.Items))
+		for i, it := range b.Items {
+			items[i] = tools.DigestEntry{Level: it.Level, Channel: it.Channel, Org: it.Org}
+		}
+		maxLines := tools.DigestLinesRich
+		if m.TelegramChatID == "" && m.Email == "" { // phone only: it goes out as a text message
+			maxLines = tools.DigestLinesSMS
+		}
+		via, err := a.deliver(m, tools.DigestText(m.Name, a.fam.ParentName, items, maxLines, now.Sub(b.Oldest)), "")
 		if err != nil {
 			slog.Warn("digest not delivered; will retry", "member", m.Key, "err", err)
 			continue
 		}
 		_ = a.st.ClearDigest(b.MemberKey, b.MaxID)
-		a.bus.Emit("", "alert.digest", map[string]any{"member": m.Key, "levels": b.Levels, "via": via})
+		a.bus.Emit("", "alert.digest", map[string]any{"member": m.Key, "levels": b.Levels, "alerts": items, "via": via})
 	}
 }

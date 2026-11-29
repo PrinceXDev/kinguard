@@ -93,7 +93,7 @@ func NewRegistry(d Deps) *Registry {
 		&matchTrusted{fam: d.Family},
 		&quarantine{st: d.Store},
 		&blockSender{st: d.Store, fam: d.Family, dir: d.Directory},
-		&alertFamily{fam: d.Family, n: d.Notifier, st: d.Store, budget: d.AlertBudget},
+		&alertFamily{fam: d.Family, n: d.Notifier, st: d.Store, dir: d.Directory, budget: d.AlertBudget},
 		&verifyRelative{fam: d.Family, st: d.Store, n: d.Notifier},
 		&prepareFreeze{fam: d.Family, st: d.Store},
 		&draftReport{dir: d.DataDir},

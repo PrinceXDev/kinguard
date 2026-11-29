@@ -266,7 +266,7 @@ data: {"seq":2,"ts":"2026-11-27T05:18:44.0981419Z","run_id":"run_48f32e98","type
 | `message.blocked` | yes | `message_id`, `reason`: a blocked sender's message closed without a model call |
 | `approval.escalated` | yes | `action_id`, `member`, `name`, `pos`, `via`, `override` |
 | `approval.skipped_quiet` | yes | `action_id`, `member`, `pos` |
-| `alert.digest` | yes | `member`, `levels` (counts), `via` |
+| `alert.digest` | yes | `member`, `levels` (counts), `alerts` (`level`, `channel`, `org` for each held alert), `via` |
 | `run.recheck` | yes | `of_run`, `message_id`: a fresh run re-reading an interrupted one |
 | `run.finished` | yes | `state`, `tokens_in`, `tokens_out`, `cost_usd`, `error` |
 | `kill.engaged` | no | `by` (`passkey:<member>`, `shared-token` or `file`), `inflight_runs`, `rolled_back` (count) |

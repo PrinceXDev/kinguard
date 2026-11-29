@@ -42,12 +42,37 @@ func (d *Directory) Find(org string) (name string, phones, domains []string, ok 
 	for _, o := range d.Orgs {
 		for _, n := range append([]string{o.Name}, o.Aliases...) {
 			ln := strings.ToLower(n)
-			if strings.Contains(org, ln) || strings.Contains(ln, org) {
+			if hasWord(org, ln) || hasWord(ln, org) {
 				return o.Name, o.Phones, o.Domains, true
 			}
 		}
 	}
 	return "", nil, nil, false
+}
+
+// hasWord reports whether needle appears in hay as whole words. A bare
+// substring test let "irs" match "Shirsh Corp" and a one-letter claim match
+// almost anything.
+func hasWord(hay, needle string) bool {
+	if len(needle) < 3 {
+		return false
+	}
+	i := 0
+	for {
+		j := strings.Index(hay[i:], needle)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(needle)
+		if (start == 0 || !isAlnum(hay[start-1])) && (end == len(hay) || !isAlnum(hay[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
+func isAlnum(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'z'
 }
 
 func (t offerCallback) Run(_ context.Context, c Call) (Result, error) {

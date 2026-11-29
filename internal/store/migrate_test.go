@@ -70,6 +70,9 @@ func TestOldDatabaseIsAdoptedWithItsData(t *testing.T) {
 	if !hasColumn(t, s.db, "messages", "purged_at") || !hasColumn(t, s.db, "messages", "headers_enc") {
 		t.Fatal("old database did not get its new columns")
 	}
+	if !hasColumn(t, s.db, "alert_digest", "channel") || !hasColumn(t, s.db, "alert_digest", "org") {
+		t.Fatal("old alert_digest did not get channel and org")
+	}
 	if !s.HasMessage("m1") {
 		t.Fatal("existing message lost")
 	}
@@ -147,5 +150,31 @@ func TestFailedStepRollsBackAndCanBeRetried(t *testing.T) {
 	defer s.Close()
 	if v := versionOf(t, s); v != saved[len(saved)-1].version+1 {
 		t.Fatalf("version after retry %d", v)
+	}
+}
+
+// Held alerts keep their channel and org, and rows held before the upgrade
+// (no channel/org) still come back.
+func TestDigestItemsRoundTrip(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "k.db"), testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.db.Exec(`INSERT INTO alert_digest(member_key,level,run_id,at) VALUES('g','scam','old',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddDigest("g", "suspicious", "r2", "email", "PayPal"); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := s.PendingDigests()
+	if err != nil || len(bs) != 1 || len(bs[0].Items) != 2 {
+		t.Fatalf("batches %+v err %v", bs, err)
+	}
+	if got := bs[0].Items[1]; got != (DigestItem{Level: "suspicious", Channel: "email", Org: "PayPal"}) {
+		t.Fatalf("item %+v", got)
+	}
+	if bs[0].Items[0].Channel != "" || bs[0].Levels["scam"] != 1 || bs[0].Levels["suspicious"] != 1 {
+		t.Fatalf("pre-upgrade row or counts wrong: %+v", bs[0])
 	}
 }

@@ -123,6 +123,7 @@ type alertFamily struct {
 	fam *family.Config
 	n   Notifier
 	st  *store.Store
+	dir *Directory
 	// budget caps scam/suspicious alerts per member per AlertWindow; the
 	// rest are held for the digest. 0 = no cap.
 	budget int
@@ -203,7 +204,9 @@ func (t alertFamily) Run(ctx context.Context, c Call) (Result, error) {
 			return Result{}, err
 		}
 		if slot == 0 {
-			if err := t.st.AddDigest(m.Key, level, c.RunID); err != nil {
+			// Only the directory's own name is kept: the claimed org is message text.
+			org, _, _, _ := t.dir.Find(c.Facts.ClaimedOrg)
+			if err := t.st.AddDigest(m.Key, level, c.RunID, c.Facts.Channel, org); err != nil {
 				return Result{}, err
 			}
 			return Result{Data: map[string]any{"sent": false, "held_for_digest": true, "to": m.Name, "level": level},

@@ -88,7 +88,7 @@ Before it lapses, the freeze climbs an **escalation ladder**: the guardian is as
 
 ## Alert budget and digest
 
-Family alerts are **rationed**: at most `KG_ALERT_BUDGET` (default 6) `scam`/`suspicious` alerts per member per hour. The rest are held, and one digest per member (counts by level only) goes out once the oldest held alert has waited `KG_DIGEST_EVERY` (default 30 min), as an `alert.digest` event. A flood of scams cannot become a flood of pings that buries the one that matters. `relative_denied` alerts are never held.
+Family alerts are **rationed**: at most `KG_ALERT_BUDGET` (default 6) `scam`/`suspicious` alerts per member per hour. The rest are held, and one digest per member (the counts by level, then one line per held alert with its level, channel and claimed organisation, never message text; the organisation is shown only if it is in the vetted directory) goes out once the oldest held alert has waited `KG_DIGEST_EVERY` (default 30 min), as an `alert.digest` event. A flood of scams cannot become a flood of pings that buries the one that matters. `relative_denied` alerts are never held.
 
 :::note Why this matters for the trace
 The brief judges autonomy on what the trace shows, and warns that a trace which is mostly approvals scores as a mostly-human agent. Waiting forever for a tap would make every scam a pending question. Lapsing closes the loop in the safe direction and makes the run finish on its own.

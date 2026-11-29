@@ -324,5 +324,6 @@ func (e *Env) facts() tools.Facts {
 		Injections:     len(e.ext.InjectionSpans),
 		SeenBefore:     e.memory.Seen,
 		SenderMismatch: e.sender.Mismatch(),
+		ClaimedOrg:     e.ext.ClaimedSender.Org,
 	}
 }

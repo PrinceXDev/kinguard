@@ -24,6 +24,9 @@ type Facts struct {
 	// SenderMismatch: the sender's address contradicts who it claims to be
 	// (failed authentication, Reply-To elsewhere, or a borrowed name).
 	SenderMismatch bool
+	// ClaimedOrg is the organisation the message says it is from. It is raw
+	// message text: never render it; resolve it with Directory.Find first.
+	ClaimedOrg string
 }
 
 var tacticWords = map[string]string{
@@ -121,8 +124,20 @@ func AlertText(level string, f Facts, about string) (string, error) {
 	return "", errf("level must be scam, suspicious or relative_denied")
 }
 
-// DigestText sums up alerts held back by the budget, by level only.
-func DigestText(member, parent string, levels map[string]int, since time.Duration) string {
+// Per-alert list caps so a flood stays one readable message; a text message
+// has less room than chat or email.
+const (
+	DigestLinesRich = 10
+	DigestLinesSMS  = 5
+)
+
+// DigestText sums up alerts held back by the budget, then lists up to maxLines
+// of them by level, channel and claimed organisation. Never message text.
+func DigestText(member, parent string, items []DigestEntry, maxLines int, since time.Duration) string {
+	levels := map[string]int{}
+	for _, it := range items {
+		levels[it.Level]++
+	}
 	total := 0
 	for _, n := range levels {
 		total += n
@@ -138,8 +153,48 @@ func DigestText(member, parent string, levels map[string]int, since time.Duratio
 	if n := total - levels[AlertScam] - levels[AlertSuspicious]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d other", n))
 	}
-	return fmt.Sprintf("[Kinguard] Digest for %s: %d more message(s) to %s were flagged in the last %d min (%s). Kinguard held these alerts back so you are not flooded; each is handled and listed in the dashboard.",
-		member, total, parent, mins, strings.Join(parts, ", "))
+	var list strings.Builder
+	for i, it := range items {
+		if i == maxLines {
+			fmt.Fprintf(&list, "\n…and %d more.", len(items)-i)
+			break
+		}
+		fmt.Fprintf(&list, "\n- %s, %s, %s", digestLevelWords(it.Level), channelOrMessage(it.Channel), orgWords(it.Org))
+	}
+	return fmt.Sprintf("[Kinguard] Digest for %s: %d more message(s) to %s were flagged in the last %d min (%s). Kinguard held these alerts back so you are not flooded; each is handled and listed in the dashboard.%s",
+		member, total, parent, mins, strings.Join(parts, ", "), list.String())
+}
+
+// DigestEntry is one held alert as the digest shows it. Org must already be a
+// vetted directory name or "".
+type DigestEntry struct {
+	Level   string `json:"level"`
+	Channel string `json:"channel"`
+	Org     string `json:"org"`
+}
+
+func digestLevelWords(level string) string {
+	switch level {
+	case AlertScam:
+		return "likely scam"
+	case AlertSuspicious:
+		return "suspicious"
+	}
+	return "other"
+}
+
+func channelOrMessage(ch string) string {
+	if w, ok := channelWords[ch]; ok {
+		return w
+	}
+	return "message"
+}
+
+func orgWords(org string) string {
+	if org == "" {
+		return "no known organisation claimed"
+	}
+	return "claims to be " + org
 }
 
 // ApprovalText asks a family member to approve a prepared card freeze.
