@@ -80,6 +80,10 @@ func TestOpenAddsHeadersColumnToOlderDatabase(t *testing.T) {
 	if _, err := s.db.Exec(`ALTER TABLE messages DROP COLUMN headers_enc`); err != nil { // what a pre-upgrade database looks like
 		t.Fatal(err)
 	}
+	// A database from before versioning has no schema_version table either.
+	if _, err := s.db.Exec(`DROP TABLE schema_version`); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 
 	s, err = Open(path, key)

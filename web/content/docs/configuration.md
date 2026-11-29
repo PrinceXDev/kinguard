@@ -49,6 +49,8 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_DIGEST_EVERY` | `30m` | How long the oldest held alert waits before that member's digest is sent. |
 | `KG_RECHECK` | `true` | After a restart, re-check messages whose run was cut short, without repeating any action already taken. `false` turns it off. |
 | `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
+| `KG_AUDIT_MAX_LINES` | `100000` | Start a new audit file when the live `audit.jsonl` reaches this many lines. The old file is renamed `audit.<last seq>.jsonl`, the new one opens with a signed `log.rotated` entry naming the old file's last hash, and `kgctl verify-audit` follows the chain across files. Old files are never deleted by Kinguard. `0` turns this limit off. |
+| `KG_AUDIT_MAX_MB` | `64` | Same, by file size. Whichever limit is reached first rotates. `0` turns this limit off. |
 | `KG_DEGRADE_AFTER` | `3` | Consecutive model failures before the rule-based reader and planner take over. |
 | `KG_DEGRADE_COOLOFF` | `1m` | How long the model path stays skipped before it is retried. |
 | `KG_RETENTION` | `0` (keep forever) | How long message content (subject, body and stored headers) is kept. Days (`30d`) or a Go duration (`720h`). Minimum `48h`, because a restart re-checks messages from the last 24 hours; a shorter value stops the daemon at startup. See [Data retention](#data-retention). |
