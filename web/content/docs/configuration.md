@@ -51,6 +51,7 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
 | `KG_DEGRADE_AFTER` | `3` | Consecutive model failures before the rule-based reader and planner take over. |
 | `KG_DEGRADE_COOLOFF` | `1m` | How long the model path stays skipped before it is retried. |
+| `KG_RETENTION` | `0` (keep forever) | How long message content (subject and body) is kept. Days (`30d`) or a Go duration (`720h`). Minimum `48h`, because a restart re-checks messages from the last 24 hours; a shorter value stops the daemon at startup. See [Data retention](#data-retention). |
 | `KG_CHAOS_EXTRACT_FAIL_EVERY` | `0` | Chaos knob: every N messages, fail the quarantined reader 3 times in a row on purpose, which is what it takes to open the breaker. `0` is off. |
 
 Durations are Go duration strings (`45s`, `30m`, `2h`). An unparseable or negative value is ignored with a warning and the default is used, so a typo can never switch a safety timer off.
@@ -162,3 +163,16 @@ The shipped file covers First National Bank (fictional), Medicare, IRS, Social S
 | `data/reports/<run_id>.md` | draft reports |
 | `data/KILL` | kill switch file trigger |
 | `traces/audit.jsonl` | the audit log |
+
+## Data retention
+
+With `KG_RETENTION` set, the daemon clears old message content once at startup and then every hour.
+
+- **What is cleared:** the subject and the encrypted body of each message received longer ago than `KG_RETENTION`, plus alert-budget rows older than that.
+- **What stays:** the message row and its id, channel, sender and status, the run and its verdict, household memory and campaigns, and the audit log. The row stays on purpose: ingest skips message ids it has seen, so deleting it would let an old email still in the mailbox be processed and alerted on again.
+- **What is never cleared:** a message whose case is still open. That means a run that has not finished, a card freeze or "Is this really you?" check still waiting, or a protective action (block, quarantine) still active. It is cleared on a later pass once that settles.
+- **While the kill switch is on,** nothing is cleared, so a guardian looking into an incident does not lose evidence to a timer. The next pass after re-arming catches up.
+- **Audit:** a pass that cleared anything writes a `retention.purged` event (counts, cutoff, who). An hourly pass that found nothing writes no event. A manual purge is always logged.
+- **Re-check:** an interrupted run whose message was cleared is not re-checked, because re-reading an empty message would look like an all-clear.
+
+To clear now, or to see what would be cleared, use [`kgctl purge`](/docs/cli#purge) or `POST /api/retention/purge`.

@@ -71,6 +71,9 @@ func Open(path string, key []byte) (*Store, error) {
 	if _, err := db.Exec(schema + followupSchema); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
+	if err := ensureColumn(db, "messages", "purged_at", "TEXT"); err != nil {
+		return nil, fmt.Errorf("migrate messages.purged_at: %w", err)
+	}
 	blk, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err

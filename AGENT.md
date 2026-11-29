@@ -122,6 +122,7 @@ Flags: `--minutes`, `--rate` (messages/hour), `--restart-every`, `--fail-every` 
 - 12 tool calls per run (`tool-call-budget` forbid), 10 planner turns, 90 s per run, 10 s per tool call
 - A prepared card freeze lapses after `KG_APPROVAL_TIMEOUT` (default 30 min); a sender block lapses after 7 days
 - 4 runs in parallel; message bodies truncated to 12,000 characters before any model call
+- With `KG_RETENTION` set (minimum 48h, default off), message subject and body are cleared hourly once a case is settled; the row, verdict and audit log stay (`internal/store/retention.go`)
 - API: 20 req/s per IP; request bodies capped (256 KB guardian, 64 KB webhook)
 
 ## Running a judge's check

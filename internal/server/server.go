@@ -83,6 +83,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/actions/{id}/reject", s.reject)
 			r.Post("/ledger/{id}/undo", s.undo)
 			r.Post("/memory/forget", s.forget)
+			r.Post("/retention/purge", s.purge)
 			r.Post("/demo/message", s.demoMessage)
 		})
 		r.Post("/webhooks/sms", s.smsWebhook)
@@ -280,6 +281,13 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 		"family": ms, "cards": cs, "planner": s.Planner, "extractor": s.Extractor,
 		"mock": s.Cfg.MockLLM, "policy": policy.Source(),
 		"approval_timeout": s.Cfg.ApprovalTimeout.String(),
+		"retention":        "off",
+	}
+	if s.Cfg.Retention > 0 {
+		out["retention"] = s.Cfg.Retention.String()
+	}
+	if n, err := s.Store.PurgedCount(); err == nil {
+		out["purged_messages"] = n
 	}
 	// How much of the agent's work needed a person, and whether the model path
 	// is healthy. Both are read straight from the same tables the audit chain
@@ -480,6 +488,43 @@ func (s *Server) forget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"forgotten": true})
+}
+
+// purge clears old message content now. older_than defaults to
+// KG_RETENTION; dry_run only counts what would be cleared.
+func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		OlderThan string `json:"older_than"`
+		DryRun    bool   `json:"dry_run"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		jsonErr(w, http.StatusBadRequest, "bad JSON")
+		return
+	}
+	keep := s.Cfg.Retention
+	if body.OlderThan != "" {
+		d, err := config.ParseAge(body.OlderThan)
+		if err != nil {
+			jsonErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		keep = d
+	}
+	if keep <= 0 {
+		jsonErr(w, http.StatusBadRequest, "older_than is required when KG_RETENTION is off")
+		return
+	}
+	res, err := s.Agent.Purge(keep, body.DryRun, "guardian:ui")
+	if err != nil {
+		code := actionErrCode(err)
+		if errors.Is(err, agent.ErrRetentionTooShort) {
+			code = http.StatusBadRequest
+		}
+		jsonErr(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": res.Messages, "alerts": res.Alerts,
+		"older_than": keep.String(), "dry_run": body.DryRun})
 }
 
 type inMsg struct {
