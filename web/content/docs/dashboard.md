@@ -89,7 +89,7 @@ The **verify** button calls `GET /api/audit/verify`. You will see `✓ 507 lines
 
 ## Security headers
 
-The dashboard sends a CSP with `connect-src` pinned to the API URL, `frame-ancestors 'none'`, `object-src 'none'`, a `Permissions-Policy` that turns off camera, microphone, geolocation and payment, HSTS, `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Scripts still need `'unsafe-inline'` for Next's bootstrap; a nonce-based CSP is planned.
+The dashboard sends a CSP with `connect-src` pinned to the API URL, `frame-ancestors 'none'`, `object-src 'none'`, a `Permissions-Policy` that turns off camera, microphone, geolocation and payment, HSTS, `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Scripts run only with a per-request nonce (`script-src 'nonce-…' 'strict-dynamic'`, set in `src/proxy.ts`), so there is no `'unsafe-inline'` for scripts. Every page renders per request to carry the nonce. Styles still allow `'unsafe-inline'`.
 
 ## Troubleshooting
 

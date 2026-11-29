@@ -50,7 +50,7 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 | `verified` trust | Defined and ranked, but nothing produces it. |
 | Signed decisions beyond freezes | Each guardian has their own passkey, and approving a freeze or unfreezing a card is signed. Reject, undo of a block or quarantine, forget, purge and re-arm use the signed-in session: attributed to the person, not individually signed. See [Guardian passkeys](/docs/passkeys). |
 | Passkey attestation | Attestation is `none`: Kinguard does not check what kind of device holds a passkey. Enrolment is gated by a guardian's one-time invite instead. |
-| Nonce-based web CSP | The dashboard CSP allows `'unsafe-inline'` scripts. |
+| Nonce-based style CSP | Scripts use a per-request nonce, but the dashboard CSP still allows `'unsafe-inline'` styles. |
 | Key management | Data key and audit signing key are local files unless you set `KG_DATA_KEY`. |
 | Retry of interrupted work | A run cut short by a restart is marked `interrupted` and left there. The message is not re-read until someone sends it again. |
 | Per-guardian approval windows | One global `KG_APPROVAL_TIMEOUT`. A guardian who is asleep gets the same window as one who is ignoring the agent. |

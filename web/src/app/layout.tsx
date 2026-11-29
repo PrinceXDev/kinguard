@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import "./site.css";
@@ -18,14 +19,16 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#07080d", colorScheme: "dark light" };
 
-// Runs before paint so the docs theme never flashes (CSP allows inline scripts).
+// Runs before paint so the docs theme never flashes. Needs the per-request CSP nonce.
 const themeScript = `try{var t=localStorage.getItem("kg-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}`;
 
-const RootLayout = ({ children }: LayoutProps<"/">) => {
+// Reading headers() also opts every route into per-request rendering, which nonces need.
+const RootLayout = async ({ children }: LayoutProps<"/">) => {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full font-sans">{children}</body>
     </html>
