@@ -81,8 +81,10 @@ Before it lapses, the freeze climbs an **escalation ladder**: the guardian is as
 
 ```json title="family.json (one member)"
 { "key": "son", "name": "Ravi", "role": "family", "phone": "+1 555 010 3000",
-  "telegram_chat_id": "222", "quiet_hours": "22:00-07:00" }
+  "telegram_chat_id": "222", "quiet_hours": "22:00-07:00", "tz": "Asia/Kolkata" }
 ```
+
+`tz` is optional: an IANA zone name that `quiet_hours` is read in, so a family member abroad is judged by their own clock. Leave it out and the daemon's local time is used. An unknown zone name stops `family.json` from loading.
 
 ## Alert budget and digest
 

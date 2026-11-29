@@ -26,6 +26,12 @@ func quietNow() string {
 // familyFile writes a three-person family; quiet maps member key -> quiet_hours.
 func familyFile(t *testing.T, quiet map[string]string) string {
 	t.Helper()
+	return familyFileTZ(t, quiet, nil)
+}
+
+// familyFileTZ is familyFile plus a per-member tz (key -> IANA zone).
+func familyFileTZ(t *testing.T, quiet, tz map[string]string) string {
+	t.Helper()
 	members := []map[string]string{
 		{"key": "guardian", "name": "Asha", "role": "guardian", "relationship": "daughter", "phone": "+1 555 010 2000", "email": "asha@kinfamily.example", "telegram_chat_id": "111"},
 		{"key": "son", "name": "Ravi", "role": "family", "relationship": "son", "phone": "+1 555 010 3000", "email": "ravi@kinfamily.example", "telegram_chat_id": "222"},
@@ -34,6 +40,9 @@ func familyFile(t *testing.T, quiet map[string]string) string {
 	for _, m := range members {
 		if q, ok := quiet[m["key"]]; ok {
 			m["quiet_hours"] = q
+		}
+		if z, ok := tz[m["key"]]; ok {
+			m["tz"] = z
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"parent_name": "Meera", "members": members,
@@ -84,6 +93,52 @@ func pendingFreeze(t *testing.T, a *app.App) string {
 	}
 	t.Fatal("no card freeze was prepared")
 	return ""
+}
+
+// The same quiet window is judged on each member's own clock. The window is
+// built around "now" in UTC+10; a UTC+10 member is inside it and is skipped, a
+// UTC-2 member (12h away) is awake and is asked. Fixed-offset zones keep this
+// independent of the machine's own zone and of daylight saving.
+func TestEscalationQuietHoursUseMemberTZ(t *testing.T) {
+	const ahead, behind = "Etc/GMT-10", "Etc/GMT+2"
+	loc, err := time.LoadLocation(ahead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := time.Now().In(loc)
+	window := n.Add(-time.Hour).Format("15:04") + "-" + n.Add(time.Hour).Format("15:04")
+
+	for _, c := range []struct {
+		name    string
+		tz      string
+		skew    time.Duration
+		want    []string
+		skipped bool
+	}{
+		{"asleep in own zone is skipped", ahead, 25 * time.Minute, []string{"Asha", "Tara"}, true},
+		{"awake in own zone is asked", behind, 12 * time.Minute, []string{"Asha", "Ravi"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := buildEnv(t, map[string]string{
+				"KG_FAMILY_FILE":    familyFileTZ(t, map[string]string{"son": window}, map[string]string{"son": c.tz}),
+				"KG_ESCALATE_AFTER": "10m",
+			})
+			var skew time.Duration
+			a.Agent.Now = func() time.Time { return time.Now().Add(skew) }
+			if _, err := a.Agent.Handle(extract.Message{ID: "tz1", Channel: "voicemail", From: "+1 555 088 5555", Body: cardScam}); err != nil {
+				t.Fatal(err)
+			}
+			skew = c.skew
+			a.Agent.Escalate()
+			got := approvalsTo(t, a)
+			if strings.Join(got, ",") != strings.Join(c.want, ",") {
+				t.Fatalf("want %v, got %v", c.want, got)
+			}
+			if has := strings.Contains(auditText(t, a), `"approval.skipped_quiet"`); has != c.skipped {
+				t.Fatalf("skipped_quiet in audit = %v, want %v", has, c.skipped)
+			}
+		})
+	}
 }
 
 // The guardian hears first; if nobody acts, the next awake person is asked,
