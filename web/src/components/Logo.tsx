@@ -1,4 +1,4 @@
-export function Logo({ size = 22 }: { size?: number }) {
+export const Logo = ({ size = 22 }: { size?: number }) => {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
       <defs>
@@ -11,4 +11,4 @@ export function Logo({ size = 22 }: { size?: number }) {
       <path d="M11 16.5 L14.5 20 L21.5 12" stroke="#0b0b12" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
-}
+};

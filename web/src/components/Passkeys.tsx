@@ -16,7 +16,7 @@ const ago = (iso?: string) => {
 
 // Who can approve a freeze, and with which passkey. Each person enrols their
 // own, so the audit log can say who approved rather than "the token".
-export default function Passkeys({ family, tick, onNeedToken, onFlash }: { family?: AgentInfo["family"]; tick: number; onNeedToken: () => boolean; onFlash: (m: string) => void }) {
+const Passkeys = ({ family, tick, onNeedToken, onFlash }: { family?: AgentInfo["family"]; tick: number; onNeedToken: () => boolean; onFlash: (m: string) => void }) => {
   const [rows, setRows] = useState<Row[]>([]);
   const [locked, setLocked] = useState(false);
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -38,7 +38,7 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
     return () => ctl.abort();
   }, [tick, token, bump]);
 
-  async function makeInvite(member: string) {
+  const makeInvite = async (member: string) => {
     if (!onNeedToken()) return;
     try {
       setErr("");
@@ -46,9 +46,9 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
     } catch (e) {
       setErr((e as Error).message);
     }
-  }
+  };
 
-  async function revoke(r: Row) {
+  const revoke = async (r: Row) => {
     if (!onNeedToken()) return;
     if (!window.confirm(`Revoke ${r.name}'s passkey "${r.label}"? They are signed out at once and need a new invite.`)) return;
     try {
@@ -59,11 +59,11 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
     } catch (e) {
       setErr((e as Error).message);
     }
-  }
+  };
 
   // Re-checks every signed decision from the audit log alone, the same check
   // as `kgctl verify-approvals`.
-  async function runVerify() {
+  const runVerify = async () => {
     setVerifying(true);
     try {
       setErr("");
@@ -73,7 +73,7 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
     } finally {
       setVerifying(false);
     }
-  }
+  };
 
   const members = family ?? [];
 
@@ -122,7 +122,7 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
                       <span>
                         🔑 {k.label} <span className="text-muted">· {ago(k.last_used_at)}</span>
                       </span>
-                      <button onClick={() => revoke(k)} className="text-muted hover:text-red-300" title="Revoke this passkey">
+                      <button onClick={() => revoke(k)} className="text-muted hover:text-red-300" title="Revoke this passkey" aria-label={`Revoke passkey ${k.label}`}>
                         revoke
                       </button>
                     </li>
@@ -192,4 +192,6 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
       {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
     </div>
   );
-}
+};
+
+export default Passkeys;

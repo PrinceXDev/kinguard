@@ -12,7 +12,7 @@ const subscribeHash = (cb: () => void) => {
 };
 const readHash = () => window.location.hash.replace(/^#/, "");
 
-function defaultLabel() {
+const defaultLabel = () => {
   if (typeof navigator === "undefined") return "my device";
   const ua = navigator.userAgent;
   if (/iPhone/.test(ua)) return "iPhone";
@@ -21,9 +21,9 @@ function defaultLabel() {
   if (/Mac OS X/.test(ua)) return "Mac";
   if (/Windows/.test(ua)) return "Windows PC";
   return "my device";
-}
+};
 
-export default function Enroll() {
+const Enroll = () => {
   const code = useSyncExternalStore(subscribeHash, readHash, () => "");
   const [info, setInfo] = useState<InviteInfo | null>(null);
   const [loadErr, setLoadErr] = useState<{ code: string; msg: string } | null>(null);
@@ -121,4 +121,6 @@ export default function Enroll() {
       </div>
     </main>
   );
-}
+};
+
+export default Enroll;

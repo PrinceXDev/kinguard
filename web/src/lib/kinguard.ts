@@ -145,7 +145,7 @@ const empty: State = {
 
 type Action = { kind: "event"; ev: KgEvent } | { kind: "reset_run"; runId: string } | { kind: "killed"; value: boolean };
 
-function newRun(id: string, d: any, ts: string): Run { // eslint-disable-line @typescript-eslint/no-explicit-any
+const newRun = (id: string, d: any, ts: string): Run => { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     id,
     channel: d.channel ?? "?",
@@ -160,9 +160,9 @@ function newRun(id: string, d: any, ts: string): Run { // eslint-disable-line @t
     cost: 0,
     startedAt: ts,
   };
-}
+};
 
-function reducer(s: State, a: Action): State {
+const reducer = (s: State, a: Action): State => {
   if (a.kind === "killed") return { ...s, killed: a.value };
   if (a.kind === "reset_run") {
     const old = s.runs[a.runId];
@@ -258,7 +258,7 @@ function reducer(s: State, a: Action): State {
     default:
       return { ...s, log };
   }
-}
+};
 
 // ---- auth ---------------------------------------------------------------------
 
@@ -276,38 +276,38 @@ const LEGACY_TOKEN_KEY = "kg_guardian"; // before view tokens, only guardians pa
 // Fallback when sessionStorage throws (some private modes).
 const memory: { token: string; role: Role; member: string } = { token: "", role: "anonymous", member: "" };
 
-function read(key: string): string | null {
+const read = (key: string): string | null => {
   try {
     return sessionStorage.getItem(key);
   } catch {
     return null;
   }
-}
+};
 
-function write(key: string, v: string) {
+const write = (key: string, v: string) => {
   try {
     if (v) sessionStorage.setItem(key, v);
     else sessionStorage.removeItem(key);
   } catch {
     /* private mode: kept in memory only */
   }
-}
+};
 
-export function getToken(): string {
+export const getToken = (): string => {
   return read(TOKEN_KEY) ?? read(LEGACY_TOKEN_KEY) ?? memory.token;
-}
+};
 
-export function getRole(): Role {
+export const getRole = (): Role => {
   const r = read(ROLE_KEY) ?? memory.role;
   if (r === "guardian" || r === "viewer" || r === "family") return r;
   // A legacy tab had only ever been given a guardian token.
   return read(LEGACY_TOKEN_KEY) ? "guardian" : "anonymous";
-}
+};
 
 // Cached so useSyncExternalStore sees a stable object between changes.
 let authCache: { raw: string; auth: Auth } = { raw: "", auth: { role: "anonymous", member: null, passkey: false } };
 
-export function getAuth(): Auth {
+export const getAuth = (): Auth => {
   const raw = getRole() + "|" + (read(MEMBER_KEY) ?? memory.member);
   if (raw !== authCache.raw) {
     let member: Member | null = null;
@@ -319,11 +319,11 @@ export function getAuth(): Auth {
     authCache = { raw, auth: { role: getRole(), member, passkey: !!member } };
   }
   return authCache.auth;
-}
+};
 
 const anonAuth: Auth = { role: "anonymous", member: null, passkey: false };
 
-export function storeSession(token: string, role: Role, member: Member | null = null) {
+export const storeSession = (token: string, role: Role, member: Member | null = null) => {
   const m = token && member ? JSON.stringify(member) : "";
   memory.token = token;
   memory.role = role;
@@ -333,42 +333,42 @@ export function storeSession(token: string, role: Role, member: Member | null = 
   write(MEMBER_KEY, m);
   write(LEGACY_TOKEN_KEY, "");
   window.dispatchEvent(new Event("kg-token"));
-}
+};
 
-export function subscribeToken(cb: () => void) {
+export const subscribeToken = (cb: () => void) => {
   window.addEventListener("kg-token", cb);
   return () => window.removeEventListener("kg-token", cb);
-}
+};
 
 export type Session = { role: Role; reads_open: boolean; auth?: "passkey" | "token"; member?: Member; token_locked: boolean };
 
-export async function fetchSession(token = getToken()): Promise<Session> {
+export const fetchSession = async (token = getToken()): Promise<Session> => {
   const res = await fetch(API + "/api/session", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
-}
+};
 
 // unlock checks a pasted token with the server before keeping it, so a typo
 // fails here rather than as a wall of 401s.
-export async function unlock(token: string): Promise<Session> {
+export const unlock = async (token: string): Promise<Session> => {
   const s = await fetchSession(token);
   if (s.role === "anonymous") throw new Error("That token was not recognised.");
   storeSession(token, s.role, s.member ?? null);
   return s;
-}
+};
 
-export function lock() {
+export const lock = () => {
   const t = getToken();
   if (t.startsWith("kgp_")) {
     // Sign the passkey session out on the server too, not just in this tab.
     fetch(API + "/api/passkeys/logout", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: "{}" }).catch(() => {});
   }
   storeSession("", "anonymous");
-}
+};
 
 // Re-checks the kept token, e.g. after the daemon restarted (which signs
 // every passkey session out) or was given new tokens.
-export async function refreshRole() {
+export const refreshRole = async () => {
   const t = getToken();
   if (!t) return;
   try {
@@ -377,11 +377,11 @@ export async function refreshRole() {
   } catch {
     /* daemon unreachable: keep what we have */
   }
-}
+};
 
 // actorLabel turns an audit "by" value into words: "passkey:guardian" ->
 // "Asha (passkey)".
-export function actorLabel(by: string | undefined, family: { Key: string; Name: string }[] | undefined): string {
+export const actorLabel = (by: string | undefined, family: { Key: string; Name: string }[] | undefined): string => {
   if (!by) return "";
   const [kind, key] = by.split(":");
   const name = family?.find((m) => m.Key === key)?.Name;
@@ -389,12 +389,12 @@ export function actorLabel(by: string | undefined, family: { Key: string; Name: 
   if (kind === "telegram") return `${name ?? key} (Telegram)`;
   if (by === "shared-token") return "shared guardian token";
   return by;
-}
+};
 
-function authHeaders(): Record<string, string> {
+const authHeaders = (): Record<string, string> => {
   const t = getToken();
   return t ? { Authorization: `Bearer ${t}` } : {};
-}
+};
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -404,14 +404,14 @@ export class HttpError extends Error {
 
 // apiGet is every dashboard read. The token always travels in a header, never
 // in the URL, so it stays out of proxy logs and browser history.
-export async function apiGet<T = unknown>(path: string, signal?: AbortSignal): Promise<T> {
+export const apiGet = async <T = unknown>(path: string, signal?: AbortSignal): Promise<T> => {
   const res = await fetch(API + path, { headers: authHeaders(), signal });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new HttpError(res.status, json.error ?? `HTTP ${res.status}`);
   return json as T;
-}
+};
 
-export async function guardianPost(path: string, body: unknown = {}) {
+export const guardianPost = async (path: string, body: unknown = {}) => {
   const res = await fetch(API + path, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -420,28 +420,28 @@ export async function guardianPost(path: string, body: unknown = {}) {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new HttpError(res.status, json.error ?? `HTTP ${res.status}`);
   return json;
-}
+};
 
 // useToken re-renders on unlock/lock, so reads can refetch with the new token.
-export function useToken(): string {
+export const useToken = (): string => {
   return useSyncExternalStore(subscribeToken, getToken, () => "");
-}
+};
 
-export function useRole(): Role {
+export const useRole = (): Role => {
   return useSyncExternalStore(subscribeToken, getRole, () => "anonymous" as Role);
-}
+};
 
-export function useAuth(): Auth {
+export const useAuth = (): Auth => {
   return useSyncExternalStore(subscribeToken, getAuth, () => anonAuth);
-}
+};
 
 // streamEvents reads the SSE stream with fetch instead of EventSource, because
 // EventSource cannot send an Authorization header. Reconnects every 2 s until
 // aborted; a 401 stops it and reports it, since retrying will not help.
-async function streamEvents(
+const streamEvents = async (
   signal: AbortSignal,
   on: { open: () => void; close: () => void; event: (ev: KgEvent) => void; unauthorized: () => void },
-) {
+) => {
   while (!signal.aborted) {
     try {
       const res = await fetch(API + "/api/stream", { headers: { Accept: "text/event-stream", ...authHeaders() }, signal });
@@ -481,13 +481,13 @@ async function streamEvents(
     on.close();
     await new Promise((r) => setTimeout(r, 2000));
   }
-}
+};
 
 // ---- live state hook ----------------------------------------------------------
 
 export type AgentInfo = { parent_name: string; planner: string; extractor: string; mock: boolean; policy: string; family: { Key: string; Name: string; Role: string }[] };
 
-export function useKinguard() {
+export const useKinguard = () => {
   const [state, dispatch] = useReducer(reducer, empty);
   const [connected, setConnected] = useState(false);
   const [info, setInfo] = useState<AgentInfo | null>(null);
@@ -540,7 +540,7 @@ export function useKinguard() {
   }, []);
 
   return { state, connected, info, replay, authRequired };
-}
+};
 
 export const verdictColor: Record<string, string> = { scam: "var(--red)", suspicious: "var(--amber)", safe: "var(--green)" };
 export const trustColor: Record<Trust, string> = { untrusted: "var(--red)", verified: "var(--blue)", trusted: "var(--green)" };

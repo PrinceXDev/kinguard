@@ -6,7 +6,7 @@ import { apiGet, type KgEvent } from "@/lib/kinguard";
 const color = (t: string) =>
   t.startsWith("kill") ? "var(--red)" : t === "policy.decision" ? "var(--accent)" : t.startsWith("tool") ? "var(--blue)" : t === "verdict" ? "var(--green)" : t.startsWith("action") || t.startsWith("approval") ? "var(--amber)" : "var(--muted)";
 
-function summary(e: KgEvent): string {
+const summary = (e: KgEvent): string => {
   const d = e.data ?? {};
   switch (e.type) {
     case "policy.decision":
@@ -26,9 +26,9 @@ function summary(e: KgEvent): string {
     default:
       return "";
   }
-}
+};
 
-export default function Timeline({ log, runId, onReplay }: { log: KgEvent[]; runId?: string; onReplay: (id: string) => void }) {
+const Timeline = ({ log, runId, onReplay }: { log: KgEvent[]; runId?: string; onReplay: (id: string) => void }) => {
   const box = useRef<HTMLDivElement>(null);
   const [audit, setAudit] = useState<{ ok: boolean; valid_lines: number; error?: string } | null>(null);
 
@@ -36,13 +36,13 @@ export default function Timeline({ log, runId, onReplay }: { log: KgEvent[]; run
     box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" });
   }, [log.length]);
 
-  async function verify() {
+  const verify = async () => {
     try {
       setAudit(await apiGet("/api/audit/verify"));
     } catch (e) {
       setAudit({ ok: false, valid_lines: 0, error: (e as Error).message });
     }
-  }
+  };
 
   return (
     <div className="panel flex h-full min-h-0 flex-col p-3">
@@ -75,4 +75,6 @@ export default function Timeline({ log, runId, onReplay }: { log: KgEvent[]; run
       </div>
     </div>
   );
-}
+};
+
+export default Timeline;

@@ -6,7 +6,7 @@ import { verdictColor, type Run } from "@/lib/kinguard";
 
 const icon: Record<string, string> = { email: "✉", voicemail: "☏", sms: "✆" };
 
-export default function RunList({ runs, selected, onSelect }: { runs: Run[]; selected?: string; onSelect: (id: string) => void }) {
+const RunList = ({ runs, selected, onSelect }: { runs: Run[]; selected?: string; onSelect: (id: string) => void }) => {
   const listRef = useRef<HTMLUListElement>(null);
   const first = runs[0]?.id;
 
@@ -46,4 +46,6 @@ export default function RunList({ runs, selected, onSelect }: { runs: Run[]; sel
       </ul>
     </div>
   );
-}
+};
+
+export default RunList;

@@ -39,6 +39,28 @@ body {
   background-size: auto, auto, 32px 32px, 32px 32px;
 }
 
+/* Tailwind v4 resets buttons to cursor:default; restore the pointer for clickable controls. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+[role="tab"],
+summary,
+select,
+label:has(input[type="checkbox"]),
+label:has(input[type="radio"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Visible keyboard focus everywhere; mouse clicks don't show it. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .panel {
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   border: 1px solid var(--line);

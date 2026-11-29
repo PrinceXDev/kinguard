@@ -27,7 +27,7 @@ const NAV = [
   ["Overnight", "#overnight"],
 ] as const;
 
-function Words({ text, className = "" }: { text: string; className?: string }) {
+const Words = ({ text, className = "" }: { text: string; className?: string }) => {
   return (
     <>
       {text.split(" ").map((w, i) => (
@@ -38,9 +38,9 @@ function Words({ text, className = "" }: { text: string; className?: string }) {
       ))}
     </>
   );
-}
+};
 
-function SectionHead({ n, kicker, title, accent, children }: { n: string; kicker: string; title: string; accent?: string; children?: React.ReactNode }) {
+const SectionHead = ({ n, kicker, title, accent, children }: { n: string; kicker: string; title: string; accent?: string; children?: React.ReactNode }) => {
   return (
     <div className="mx-auto max-w-3xl text-center">
       <div className="reveal eyebrow flex items-center justify-center gap-3">
@@ -54,9 +54,9 @@ function SectionHead({ n, kicker, title, accent, children }: { n: string; kicker
       {children && <p className="reveal mx-auto mt-5 max-w-2xl text-[17px] leading-relaxed text-[#b9bdd0]">{children}</p>}
     </div>
   );
-}
+};
 
-function Frame({ label, children, id }: { label: string; children: React.ReactNode; id?: string }) {
+const Frame = ({ label, children, id }: { label: string; children: React.ReactNode; id?: string }) => {
   const ref = useSpotlight<HTMLDivElement>();
   return (
     <div ref={ref} id={id} className="reveal spot card overflow-hidden !rounded-[22px] shadow-[0_50px_140px_-40px_rgba(0,0,0,.9)]">
@@ -71,9 +71,9 @@ function Frame({ label, children, id }: { label: string; children: React.ReactNo
       {children}
     </div>
   );
-}
+};
 
-function CopyCmd({ cmd }: { cmd: string }) {
+const CopyCmd = ({ cmd }: { cmd: string }) => {
   const [ok, setOk] = useState(false);
   return (
     <button
@@ -91,9 +91,9 @@ function CopyCmd({ cmd }: { cmd: string }) {
       <span className={`text-[11px] ${ok ? "text-[#46e6a0]" : "text-[#737891] group-hover:text-white"}`}>{ok ? "copied" : "copy"}</span>
     </button>
   );
-}
+};
 
-export default function Landing({ search }: { search: SearchEntry[] }) {
+const Landing = ({ search }: { search: SearchEntry[] }) => {
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useCommandPalette();
   const [trapFilter, setTrapFilter] = useState<"all" | "scam" | "inject" | "edge" | "real">("all");
@@ -760,4 +760,6 @@ the number is NOT published on chase.com  (878ms)
       <CommandPalette entries={search} open={open} onOpenChange={setOpen} />
     </div>
   );
-}
+};
+
+export default Landing;

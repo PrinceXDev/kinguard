@@ -18,7 +18,7 @@ import { DEMO_MESSAGES } from "@/lib/demo";
 import { getRole, guardianPost, lock, unlock, useAuth, useKinguard, useRole } from "@/lib/kinguard";
 import { passkeysSupported, signIn } from "@/lib/passkey";
 
-export default function Home() {
+const Home = () => {
   const { state, connected, info, replay, authRequired } = useKinguard();
   const [pinned, setPinned] = useState<string | undefined>();
   const role = useRole();
@@ -222,6 +222,7 @@ export default function Home() {
               onChange={(e) => setTokenInput(e.target.value)}
               className="mt-4 w-full rounded-lg border border-line bg-black/40 px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
               placeholder="paste token"
+              aria-label="Access token"
               aria-invalid={!!tokenErr}
               aria-describedby={tokenErr ? "unlock-error" : undefined}
             />
@@ -248,17 +249,19 @@ export default function Home() {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-line bg-[var(--panel-2)] px-4 py-2 font-mono text-sm shadow-xl">{toast}</div>
+        <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-line bg-[var(--panel-2)] px-4 py-2 font-mono text-sm shadow-xl">{toast}</div>
       )}
     </main>
   );
-}
+};
 
-function KeyIcon() {
+export default Home;
+
+const KeyIcon = () => {
   return (
     <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
       <circle cx="8" cy="15" r="4" />
       <path d="M10.85 12.15 19 4M17 6l2 2M14 9l2 2" />
     </svg>
   );
-}
+};

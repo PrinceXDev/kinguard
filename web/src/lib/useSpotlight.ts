@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 /** Feeds the pointer position to CSS (--mx/--my) for the .spot hover glow. */
-export function useSpotlight<T extends HTMLElement>() {
+export const useSpotlight = <T extends HTMLElement>() => {
   const ref = useRef<T>(null);
   useEffect(() => {
     const el = ref.current;
@@ -17,4 +17,4 @@ export function useSpotlight<T extends HTMLElement>() {
     return () => el.removeEventListener("pointermove", move);
   }, []);
   return ref;
-}
+};

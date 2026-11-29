@@ -1,7 +1,7 @@
 import { listDocs } from "@/lib/docs";
 
 // https://llmstxt.org — a plain index so AI assistants can read the docs.
-export function GET() {
+export const GET = () => {
   const docs = listDocs();
   const groups = [...new Set(docs.map((d) => d.group))];
   const body = [
@@ -14,4 +14,4 @@ export function GET() {
     ...groups.flatMap((g) => [`## ${g}`, "", ...docs.filter((d) => d.group === g).map((d) => `- [${d.title}](/docs/${d.slug}): ${d.description}`), ""]),
   ].join("\n");
   return new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } });
-}
+};

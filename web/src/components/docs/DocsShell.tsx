@@ -7,7 +7,7 @@ import CommandPalette, { useCommandPalette } from "@/components/CommandPalette";
 import { Logo } from "@/components/Logo";
 import type { DocMeta, SearchEntry } from "@/lib/docs";
 
-function ThemeToggle() {
+const ThemeToggle = () => {
   const theme = useSyncExternalStore(
     (cb) => {
       const mo = new MutationObserver(cb);
@@ -33,9 +33,9 @@ function ThemeToggle() {
       )}
     </button>
   );
-}
+};
 
-export default function DocsShell({ docs, search, groups, children }: { docs: DocMeta[]; search: SearchEntry[]; groups: string[]; children: React.ReactNode }) {
+const DocsShell = ({ docs, search, groups, children }: { docs: DocMeta[]; search: SearchEntry[]; groups: string[]; children: React.ReactNode }) => {
   const path = usePathname();
   const [open, setOpen] = useCommandPalette();
   // The menu belongs to the page it was opened on, so navigating closes it.
@@ -95,4 +95,6 @@ export default function DocsShell({ docs, search, groups, children }: { docs: Do
       <CommandPalette entries={search} open={open} onOpenChange={setOpen} />
     </div>
   );
-}
+};
+
+export default DocsShell;

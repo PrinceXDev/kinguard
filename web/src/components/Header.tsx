@@ -1,10 +1,11 @@
 "use client";
 
 import { animate } from "animejs";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { AgentInfo, Member, Role, State } from "@/lib/kinguard";
 
-function Counter({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) {
+const Counter = ({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) => {
   const el = useRef<HTMLSpanElement>(null);
   const prev = useRef(0);
   useEffect(() => {
@@ -27,11 +28,11 @@ function Counter({ value, label, color, fmt }: { value: number; label: string; c
       <span className="label">{label}</span>
     </div>
   );
-}
+};
 
 const usd = (n: number) => `$${n.toFixed(3)}`;
 
-export default function Header({ state, info, connected, onKill, onResume, onDemo, onUnlock, onLock, role, member }: {
+const Header = ({ state, info, connected, onKill, onResume, onDemo, onUnlock, onLock, role, member }: {
   state: State;
   info: AgentInfo | null;
   connected: boolean;
@@ -42,11 +43,11 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
   onLock: () => void;
   role: Role;
   member: Member | null;
-}) {
+}) => {
   return (
     <header className="panel flex flex-wrap items-center gap-6 px-5 py-4">
-      <div className="flex items-center gap-3">
-        <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden>
+      <Link href="/" aria-label="Kinguard home" className="flex items-center gap-3">
+        <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden="true" focusable="false">
           <path d="M16 2 L28 7 V15 C28 23 22 28 16 30 C10 28 4 23 4 15 V7 Z" fill="none" stroke="var(--accent)" strokeWidth="2" />
           <path d="M10 16 l4 4 l8 -9" fill="none" stroke="var(--green)" strokeWidth="2.4" strokeLinecap="round" />
         </svg>
@@ -56,7 +57,11 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
             guarding {info?.parent_name ?? "…"} · {info?.planner ?? "…"}
           </div>
         </div>
-      </div>
+      </Link>
+      <nav aria-label="Site" className="flex gap-4 text-sm text-muted">
+        <Link href="/" className="hover:text-[var(--text)]">Home</Link>
+        <Link href="/docs" className="hover:text-[var(--text)]">Docs</Link>
+      </nav>
 
       <span
         className="rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-widest"
@@ -104,6 +109,7 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
           <button
             onClick={onKill}
             title="Kill switch (Shift+K)"
+            aria-keyshortcuts="Shift+K"
             className="group flex items-center gap-3 rounded-lg border border-red-400/60 py-1.5 pl-4 pr-1.5 font-mono text-sm font-bold tracking-[0.2em] text-red-300 hover:bg-red-500/10"
           >
             KILL SWITCH
@@ -113,4 +119,6 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
       </div>
     </header>
   );
-}
+};
+
+export default Header;

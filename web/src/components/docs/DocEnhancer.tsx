@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 const TAB_KEY = "kg-code-tab";
 
 /** Page actions + behaviour for server-rendered code blocks (copy, synced tabs). */
-export default function DocEnhancer({ raw, minutes }: { raw: string; minutes: number }) {
+const DocEnhancer = ({ raw, minutes }: { raw: string; minutes: number }) => {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -71,4 +71,6 @@ export default function DocEnhancer({ raw, minutes }: { raw: string; minutes: nu
       </a>
     </div>
   );
-}
+};
+
+export default DocEnhancer;

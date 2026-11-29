@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "How Kinguard works, how to run it, and exactly what its safety controls enforce.",
 };
 
-export default function DocsLayout({ children }: LayoutProps<"/docs">) {
+const DocsLayout = ({ children }: LayoutProps<"/docs">) => {
   const docs = listDocs();
   const groups = GROUP_ORDER.filter((g) => docs.some((d) => d.group === g));
   return (
@@ -15,4 +15,6 @@ export default function DocsLayout({ children }: LayoutProps<"/docs">) {
       {children}
     </DocsShell>
   );
-}
+};
+
+export default DocsLayout;

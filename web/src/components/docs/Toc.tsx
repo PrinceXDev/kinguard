@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { TocItem } from "@/lib/docs";
 
-export default function Toc({ items }: { items: TocItem[] }) {
+const Toc = ({ items }: { items: TocItem[] }) => {
   const [active, setActive] = useState(items[0]?.id ?? "");
 
   // Scrollspy: the last heading above the top third of the viewport is active.
@@ -37,4 +37,6 @@ export default function Toc({ items }: { items: TocItem[] }) {
       </button>
     </nav>
   );
-}
+};
+
+export default Toc;

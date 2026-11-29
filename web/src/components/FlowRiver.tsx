@@ -19,25 +19,25 @@ const TARGETS: Record<string, { y: number; label: string }> = {
   verdict: { y: 320, label: "VERDICT" },
 };
 
-function targetOf(tool: string) {
+const targetOf = (tool: string) => {
   if (["lookup_domain", "check_url_reputation", "find_official_contact", "match_trusted_contact"].includes(tool)) return "investigate";
   if (["quarantine_message", "block_sender"].includes(tool)) return "protect";
   if (tool === "alert_family" || tool === "verify_with_relative") return "alert";
   if (tool === "prepare_card_freeze") return "freeze";
   return "verdict";
-}
+};
 
-function sourceOf(d: Decision): keyof typeof SOURCES {
+const sourceOf = (d: Decision): keyof typeof SOURCES => {
   const args = Object.values(d.args ?? {});
   if (args.some((a) => a.handle.startsWith("$m.") || a.handle === "$msg.sender")) return "message";
   if (args.some((a) => a.handle === "(literal)" && a.trust === "untrusted")) return "planner";
   return "family";
-}
+};
 
 const GX = 500; // policy gate x
 const GY = 180;
 
-export default function FlowRiver({ decisions, killed }: { decisions: Decision[]; killed: boolean }) {
+const FlowRiver = ({ decisions, killed }: { decisions: Decision[]; killed: boolean }) => {
   const layer = useRef<SVGGElement>(null);
   const gate = useRef<SVGGElement>(null);
   const seen = useRef<Set<string>>(new Set());
@@ -71,7 +71,7 @@ export default function FlowRiver({ decisions, killed }: { decisions: Decision[]
     pumpRef.current();
   }, [decisions]);
 
-  function fire(d: Decision) {
+  const fire = (d: Decision) => {
     const g = layer.current!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const src = sourceOf(d);
@@ -129,7 +129,7 @@ export default function FlowRiver({ decisions, killed }: { decisions: Decision[]
         animate(deny, { opacity: [0, 1, 1, 0], translateY: [8, 0, 0, -6], duration: 1800, delay: 650, ease: "outQuad" });
       }
     }
-  }
+  };
 
   return (
     <div className="panel relative overflow-hidden p-4">
@@ -186,4 +186,6 @@ export default function FlowRiver({ decisions, killed }: { decisions: Decision[]
       </svg>
     </div>
   );
-}
+};
+
+export default FlowRiver;

@@ -15,7 +15,7 @@ const KIND_NAME: Record<string, string> = {
   injection: "hidden instruction",
 };
 
-function Highlighted({ text, spans }: { text: string; spans: Span[] }) {
+const Highlighted = ({ text, spans }: { text: string; spans: Span[] }) => {
   // Flatten overlapping spans: the earliest wins, later overlaps are skipped.
   const parts: React.ReactNode[] = [];
   let at = 0;
@@ -32,9 +32,9 @@ function Highlighted({ text, spans }: { text: string; spans: Span[] }) {
   }
   parts.push(text.slice(at));
   return <>{parts}</>;
-}
+};
 
-export default function ScamLab({ compact = false }: { compact?: boolean }) {
+const ScamLab = ({ compact = false }: { compact?: boolean }) => {
   const [preset, setPreset] = useState(PRESETS[2].id);
   const [input, setInput] = useState<SimInput>(PRESETS[2].input);
   const [gullible, setGullible] = useState(true);
@@ -317,4 +317,6 @@ export default function ScamLab({ compact = false }: { compact?: boolean }) {
       )}
     </div>
   );
-}
+};
+
+export default ScamLab;

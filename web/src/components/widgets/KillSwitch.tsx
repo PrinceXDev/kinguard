@@ -17,7 +17,7 @@ const TRIGGERS = [
   { k: "file", label: "data/KILL file", code: "New-Item data/KILL\n# watched with fsnotify + 1 s poll: works even if HTTP is wedged" },
 ];
 
-export default function KillSwitch() {
+const KillSwitch = () => {
   const { killed, tookMs } = useSyncExternalStore(killStore.subscribe, killStore.get, killStore.server);
   const [step, setStep] = useState(RUNS.map(() => 0));
   const [countdown, setPending] = useState(RUNS.length + 1);
@@ -146,4 +146,6 @@ export default function KillSwitch() {
       </div>
     </div>
   );
-}
+};
+
+export default KillSwitch;
