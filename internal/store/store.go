@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS indicators (
   forgotten INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY(run_id, kind, value));
 CREATE INDEX IF NOT EXISTS idx_indicators_kv ON indicators(kind, value);
 CREATE TABLE IF NOT EXISTS recent_deliveries (key TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_runs_message ON runs(message_id);
+CREATE INDEX IF NOT EXISTS idx_runs_state ON runs(state);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_run ON tool_calls(run_id);
+CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_actions(status);
+CREATE INDEX IF NOT EXISTS idx_ledger_target ON ledger(target);
+CREATE INDEX IF NOT EXISTS idx_ledger_status ON ledger(status);
 `
 
 // Open opens the database. key must be 32 bytes (AES-256-GCM).
@@ -419,6 +425,7 @@ func (s *Store) IndicatorRows(verdicts []string, excludeRun string, limit int) (
 	if len(verdicts) == 0 {
 		return nil, nil
 	}
+	// #nosec G202 -- only "?" placeholders are concatenated; every value is a bound argument.
 	q := `SELECT i.run_id,i.kind,i.value,COALESCE(i.display,''),r.verdict,i.created_at FROM indicators i JOIN runs r ON r.id=i.run_id
 	  WHERE i.forgotten=0 AND i.run_id<>? AND r.verdict IN (?` + strings.Repeat(",?", len(verdicts)-1) + `) ORDER BY i.created_at DESC LIMIT ?`
 	args := []any{excludeRun}

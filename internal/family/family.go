@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -68,7 +69,7 @@ type Config struct {
 }
 
 func Load(path string) (*Config, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read family config: %w", err)
 	}
@@ -117,6 +118,19 @@ func (c *Config) Match(contact string) (*Member, bool) {
 		}
 	}
 	return nil, false
+}
+
+// IsGuardian reports whether the member holds the guardian role.
+func (m Member) IsGuardian() bool { return m.Role == "guardian" }
+
+// Guardian is the first member with the guardian role, or nil if none has it.
+func (c *Config) Guardian() *Member {
+	for i := range c.Members {
+		if c.Members[i].IsGuardian() {
+			return &c.Members[i]
+		}
+	}
+	return nil
 }
 
 func (c *Config) Member(key string) (*Member, bool) {

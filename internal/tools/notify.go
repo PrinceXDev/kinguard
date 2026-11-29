@@ -54,7 +54,7 @@ func (t *TelegramNotifier) writeOutbox(m *family.Member, text string) error {
 	if err := os.MkdirAll(filepath.Dir(t.Outbox), 0o750); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(t.Outbox, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(t.Outbox, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (t *TelegramNotifier) PollAnswers(ctx context.Context, handle func(Telegram
 			} `json:"result"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		for _, u := range body.Result {
 			offset = u.UpdateID + 1
 			cq := u.CallbackQuery

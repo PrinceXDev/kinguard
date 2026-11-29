@@ -41,7 +41,7 @@ type Config struct {
 	// Unattended operation. ApprovalTimeout is how long a prepared,
 	// irreversible action waits for a guardian before the agent decides for
 	// itself (always downwards, to the reversible outcome).
-	ApprovalTimeout       time.Duration
+	ApprovalTimeout time.Duration
 	// AuthservID names the mail server whose Authentication-Results headers
 	// are believed. Empty: only the topmost header is read.
 	AuthservID string
@@ -54,7 +54,7 @@ type Config struct {
 	DigestEvery time.Duration
 	// Recheck re-reads, after a restart, messages whose run was cut short,
 	// without repeating anything the cut-off run already did.
-	Recheck bool
+	Recheck               bool
 	Heartbeat             time.Duration // 0 disables the heartbeat line
 	DegradeAfter          int           // consecutive model failures before falling back
 	DegradeCooloff        time.Duration // how long the model path stays skipped
@@ -69,7 +69,7 @@ type Config struct {
 
 // LoadDotEnv sets variables from a .env file without overriding real env.
 func LoadDotEnv(path string) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return
 	}
@@ -86,7 +86,7 @@ func LoadDotEnv(path string) {
 		}
 		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
 		if _, exists := os.LookupEnv(k); !exists {
-			os.Setenv(k, v)
+			_ = os.Setenv(k, v) // fails only for a malformed key, which the next lookup then treats as unset
 		}
 	}
 }
@@ -203,7 +203,7 @@ func dataKey(dir string) ([]byte, error) {
 		return k, nil
 	}
 	p := filepath.Join(dir, "data.key")
-	if b, err := os.ReadFile(p); err == nil {
+	if b, err := os.ReadFile(filepath.Clean(p)); err == nil {
 		k, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
 		if err == nil && len(k) == 32 {
 			return k, nil

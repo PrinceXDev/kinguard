@@ -257,7 +257,7 @@ func (f *Folder) scan() {
 // ParseFile reads *.vm.txt (voicemail: "From:" header, blank line, transcript)
 // or *.sms.json ({"from","body"}) or *.json trap fixtures.
 func ParseFile(p string) (extract.Message, error) {
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {
 		return extract.Message{}, err
 	}

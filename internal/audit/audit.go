@@ -51,7 +51,7 @@ func Open(path, keyPath string) (*Log, error) {
 		return nil, err
 	}
 	l := &Log{key: key, prev: genesis, path: path}
-	if f, err := os.Open(path); err == nil {
+	if f, err := os.Open(filepath.Clean(path)); err == nil {
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1<<20), 8<<20)
 		for sc.Scan() {
@@ -60,9 +60,9 @@ func Open(path, keyPath string) (*Log, error) {
 				l.prev, l.seq = e.Hash, e.Seq
 			}
 		}
-		f.Close()
+		_ = f.Close() // read-only handle; nothing to flush
 	}
-	l.f, err = os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	l.f, err = os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func digest(e Entry) string {
 // Verify re-computes every hash and signature. It returns the number of valid
 // lines, or an error naming the first broken line.
 func Verify(path string, pub ed25519.PublicKey) (int, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return 0, err
 	}
@@ -154,7 +154,7 @@ func Verify(path string, pub ed25519.PublicKey) (int, error) {
 
 // ReadRun returns all entries for one run, in order, for replay.
 func ReadRun(path, runID string) ([]Entry, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +172,7 @@ func ReadRun(path, runID string) ([]Entry, error) {
 }
 
 func loadOrCreateKey(path string) (ed25519.PrivateKey, error) {
-	if b, err := os.ReadFile(path); err == nil {
+	if b, err := os.ReadFile(filepath.Clean(path)); err == nil {
 		seed, err := hex.DecodeString(string(b))
 		if err != nil || len(seed) != ed25519.SeedSize {
 			return nil, errors.New("audit key file is corrupt")
@@ -190,13 +190,13 @@ func loadOrCreateKey(path string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	pub := priv.Public().(ed25519.PublicKey)
-	_ = os.WriteFile(path+".pub", []byte(hex.EncodeToString(pub)), 0o644)
+	_ = os.WriteFile(path+".pub", []byte(hex.EncodeToString(pub)), 0o644) // #nosec G306 -- a public key, meant to be shared
 	return priv, nil
 }
 
 // LoadPublicKey reads the hex public key written next to the private key.
 func LoadPublicKey(path string) (ed25519.PublicKey, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}

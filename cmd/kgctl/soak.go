@@ -79,13 +79,18 @@ func runSoak(args []string) error {
 			return err
 		}
 	}
-	os.Setenv("KG_DATA_DIR", dataDir)
-	os.Setenv("KG_TRACES_DIR", tracesDir)
+	if err := setEnv("KG_DATA_DIR", dataDir, "KG_TRACES_DIR", tracesDir); err != nil {
+		return err
+	}
 	if o.failEvery > 0 {
-		os.Setenv("KG_CHAOS_EXTRACT_FAIL_EVERY", fmt.Sprint(o.failEvery))
+		if err := setEnv("KG_CHAOS_EXTRACT_FAIL_EVERY", fmt.Sprint(o.failEvery)); err != nil {
+			return err
+		}
 	}
 	if os.Getenv("KG_GUARDIAN_TOKEN") == "" {
-		os.Setenv("KG_GUARDIAN_TOKEN", "soak-runner-local-token-not-secret")
+		if err := setEnv("KG_GUARDIAN_TOKEN", "soak-runner-local-token-not-secret"); err != nil {
+			return err
+		}
 	}
 
 	build := func() (*app.App, error) {
@@ -261,6 +266,7 @@ func writeSoakReport(o soakOpts, st soakState, final app.Beat, started time.Time
 		md.WriteString("\n")
 	}
 
+	// #nosec G306 -- a public report meant to be read and committed, holds no secrets.
 	if err := os.WriteFile(out, []byte(md.String()), 0o644); err != nil {
 		return err
 	}
@@ -282,7 +288,7 @@ func verifySoakAudit(logPath, pubPath string) (int, error) {
 
 // headLine reads the last entry of the chain, which is the value to anchor.
 func headLine(path string) audit.Entry {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return audit.Entry{}
 	}
@@ -310,7 +316,7 @@ func loadFixtures(dir string) ([]fixture, error) {
 	}
 	var out []fixture
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(filepath.Clean(f))
 		if err != nil {
 			return nil, err
 		}

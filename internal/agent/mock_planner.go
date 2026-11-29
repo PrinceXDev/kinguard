@@ -249,11 +249,11 @@ func (p MockPlanner) Plan(env *Env) error {
 	return nil
 }
 
+// guardianKey is who to alert; with no guardian set, the first member (the
+// config always has one).
 func guardianKey(env *Env) string {
-	for _, m := range env.a.fam.Members {
-		if m.Role == "guardian" {
-			return m.Key
-		}
+	if g := env.a.fam.Guardian(); g != nil {
+		return g.Key
 	}
 	return env.a.fam.Members[0].Key
 }

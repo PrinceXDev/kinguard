@@ -11,7 +11,7 @@ You will start the agent with no API key (mock mode), open the dashboard, run th
 
 | Tool | Version | Used for |
 |---|---|---|
-| Go | 1.26 (`go.mod` asks for `go 1.26.5`) | the agent `kinguardd` and the CLI `kgctl` |
+| Go | 1.26 (`go.mod` asks for `go 1.26.11`; with an older Go installed, `go` downloads it automatically) | the agent `kinguardd` and the CLI `kgctl` |
 | Node.js | 22 | the dashboard in `web/` |
 | Docker | any recent | optional: the Mailpit email sandbox, or the whole stack |
 

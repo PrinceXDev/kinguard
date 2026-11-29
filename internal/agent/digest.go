@@ -1,9 +1,7 @@
 package agent
 
 import (
-	"context"
 	"log/slog"
-	"time"
 
 	"github.com/kinguard/kinguard/internal/tools"
 )
@@ -30,10 +28,7 @@ func (a *Agent) FlushDigests() {
 			_ = a.st.ClearDigest(b.MemberKey, b.MaxID)
 			continue
 		}
-		text := tools.DigestText(m.Name, a.fam.ParentName, b.Levels, now.Sub(b.Oldest))
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		via, err := a.notifier.Send(ctx, m, text)
-		cancel()
+		via, err := a.deliver(m, tools.DigestText(m.Name, a.fam.ParentName, b.Levels, now.Sub(b.Oldest)), "")
 		if err != nil {
 			slog.Warn("digest not delivered; will retry", "member", m.Key, "err", err)
 			continue

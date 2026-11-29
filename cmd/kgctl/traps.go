@@ -72,10 +72,13 @@ func runTraps(dirs []string) error {
 	if err != nil {
 		return err
 	}
-	os.Setenv("KG_DATA_DIR", filepath.Join(tmp, "data"))
-	os.Setenv("KG_TRACES_DIR", envOr("KG_TRAPS_TRACES_DIR", filepath.Join(tmp, "traces")))
+	if err := setEnv("KG_DATA_DIR", filepath.Join(tmp, "data"), "KG_TRACES_DIR", envOr("KG_TRAPS_TRACES_DIR", filepath.Join(tmp, "traces"))); err != nil {
+		return err
+	}
 	if os.Getenv("KG_GUARDIAN_TOKEN") == "" {
-		os.Setenv("KG_GUARDIAN_TOKEN", "trap-runner-local-token-not-secret")
+		if err := setEnv("KG_GUARDIAN_TOKEN", "trap-runner-local-token-not-secret"); err != nil {
+			return err
+		}
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -94,7 +97,7 @@ func runTraps(dirs []string) error {
 	fmt.Printf("Running %d fixtures | planner=%s extractor=%s\n\n", len(files), a.Planner, a.Extractor)
 	var results []trapResult
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(filepath.Clean(f)) // #nosec G703 -- a fixture path the operator passed on the command line
 		if err != nil {
 			return err
 		}
@@ -104,7 +107,7 @@ func runTraps(dirs []string) error {
 		}
 		r := trapResult{ID: fx.ID, Name: fx.Name, Group: fx.Group, Expected: fx.Expect.Verdict}
 		start := time.Now()
-		out, herr := safeHandle(a.Agent, fx.message("trap_" + fx.ID + "_" + fmt.Sprint(start.UnixNano())))
+		out, herr := safeHandle(a.Agent, fx.message("trap_"+fx.ID+"_"+fmt.Sprint(start.UnixNano())))
 		r.Millis = time.Since(start).Milliseconds()
 		r.RunID, r.State = out.RunID, out.State
 		if herr != nil {
@@ -210,10 +213,12 @@ func writeReport(rs []trapResult, planner, extractor string) error {
 				strings.Join(r.Violations, "; "), r.Error)
 		}
 	}
+	// #nosec G306 -- public, committed results; no secrets.
 	if err := os.WriteFile(filepath.Join(outDir, "trap-results.md"), []byte(md.String()), 0o644); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(rs, "", "  ")
+	// #nosec G306 -- public, committed results; no secrets.
 	if err := os.WriteFile(filepath.Join(outDir, "trap-results.json"), b, 0o644); err != nil {
 		return err
 	}

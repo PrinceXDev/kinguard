@@ -55,7 +55,7 @@ func (l *Log) writeAnchor() error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(AnchorPath(l.path), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(AnchorPath(l.path), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func VerifyAnchored(logPath string, pub ed25519.PublicKey) (int, error) {
 
 // headAt returns the hash recorded at a sequence number.
 func headAt(path string, seq int64) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return "", err
 	}

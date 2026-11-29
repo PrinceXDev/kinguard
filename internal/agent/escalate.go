@@ -26,7 +26,7 @@ func (a *Agent) ladder() []*family.Member {
 	var out []*family.Member
 	for _, guardianFirst := range []bool{true, false} {
 		for i := range a.fam.Members {
-			if m := &a.fam.Members[i]; (m.Role == "guardian") == guardianFirst {
+			if m := &a.fam.Members[i]; m.IsGuardian() == guardianFirst {
 				out = append(out, m)
 			}
 		}
@@ -109,15 +109,7 @@ func (a *Agent) askApproval(p store.Pending, pos int, m *family.Member, status, 
 	if err != nil || !ok {
 		return false
 	}
-	text := tools.ApprovalText(m.Name, a.fam.ParentName, card, lapseIn, override)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	var via string
-	if asker, ok := a.notifier.(tools.ApprovalAsker); ok {
-		via, err = asker.AskApproval(ctx, m, text, p.ID)
-	} else {
-		via, err = a.notifier.Send(ctx, m, text)
-	}
+	via, err := a.deliver(m, tools.ApprovalText(m.Name, a.fam.ParentName, card, lapseIn, override), p.ID)
 	if err != nil {
 		slog.Warn("approval request not delivered", "action", p.ID, "member", m.Key, "err", err)
 		_ = a.st.SetEscalationStatus(p.ID, pos, "send_failed")
@@ -125,6 +117,22 @@ func (a *Agent) askApproval(p store.Pending, pos int, m *family.Member, status, 
 	}
 	a.bus.Emit(p.RunID, "approval.escalated", map[string]any{"action_id": p.ID, "member": m.Key, "name": m.Name, "pos": pos, "via": via, "override": override})
 	return true
+}
+
+// deliverTimeout bounds one message from the agent's own sweeps, so a slow
+// notifier cannot stall escalation, digests or lapses behind it.
+const deliverTimeout = 10 * time.Second
+
+// deliver sends a message the agent writes itself (approval requests,
+// digests). With approvalFor set, it attaches Approve/Reject buttons when the
+// notifier supports them.
+func (a *Agent) deliver(m *family.Member, text, approvalFor string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), deliverTimeout)
+	defer cancel()
+	if asker, ok := a.notifier.(tools.ApprovalAsker); ok && approvalFor != "" {
+		return asker.AskApproval(ctx, m, text, approvalFor)
+	}
+	return a.notifier.Send(ctx, m, text)
 }
 
 // ApproveFromTelegram accepts Approve/Reject only from the chat of a member

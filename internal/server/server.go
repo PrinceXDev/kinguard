@@ -57,7 +57,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(s.cors)
 	r.Use(newLimiter(20, 40).middleware) // 20 req/s per IP, burst 40
 
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	r.Route("/api", func(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireView)
@@ -158,11 +158,17 @@ func (s *Server) requireGuardian(next http.Handler) http.Handler {
 }
 
 type limiter struct {
-	mu     sync.Mutex
-	rate   float64
-	burst  float64
-	bucket map[string]*bucket
+	mu        sync.Mutex
+	rate      float64
+	burst     float64
+	bucket    map[string]*bucket
+	lastSweep time.Time
 }
+
+// limiterIdle is how long an unused bucket is kept. A bucket idle this long
+// has refilled to burst anyway, so dropping it changes no decision; without
+// the sweep an unattended daemon keeps one entry per client address forever.
+const limiterIdle = 5 * time.Minute
 
 type bucket struct {
 	tokens float64
@@ -177,6 +183,14 @@ func (l *limiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if now.Sub(l.lastSweep) > limiterIdle {
+		for k, b := range l.bucket {
+			if now.Sub(b.last) > limiterIdle {
+				delete(l.bucket, k)
+			}
+		}
+		l.lastSweep = now
+	}
 	b, ok := l.bucket[key]
 	if !ok {
 		b = &bucket{tokens: l.burst, last: now}
@@ -211,6 +225,19 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func jsonErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// actionErrCode maps a refused guardian action to a status: 423 while the
+// kill switch is on, 410 for an expired check, 409 for everything else.
+func actionErrCode(err error) int {
+	switch {
+	case errors.Is(err, runctl.ErrKilled):
+		return http.StatusLocked
+	case errors.Is(err, agent.ErrCheckExpired):
+		return http.StatusGone
+	default:
+		return http.StatusConflict
+	}
 }
 
 func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
@@ -353,11 +380,7 @@ func (s *Server) resume(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.Agent.Approve(id, "guardian"); err != nil {
-		code := http.StatusConflict
-		if errors.Is(err, runctl.ErrKilled) {
-			code = http.StatusLocked
-		}
-		jsonErr(w, code, err.Error())
+		jsonErr(w, actionErrCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"committed": true})
@@ -374,14 +397,7 @@ func (s *Server) answerCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Agent.AnswerCheck(chi.URLParam(r, "id"), body.Answer, "guardian:ui"); err != nil {
-		code := http.StatusConflict
-		switch {
-		case errors.Is(err, runctl.ErrKilled):
-			code = http.StatusLocked
-		case errors.Is(err, agent.ErrCheckExpired):
-			code = http.StatusGone
-		}
-		jsonErr(w, code, err.Error())
+		jsonErr(w, actionErrCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"recorded": true, "answer": body.Answer})

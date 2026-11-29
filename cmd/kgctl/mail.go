@@ -16,7 +16,7 @@ import (
 func sendMail(files []string) error {
 	addr := envOr("KG_SMTP", "127.0.0.1:1025")
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(filepath.Clean(f)) // #nosec G703 -- a fixture path the operator passed on the command line
 		if err != nil {
 			return err
 		}

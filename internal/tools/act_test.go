@@ -139,3 +139,17 @@ func TestParseCallback(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmitVerdictRejectsNonFiniteOrOutOfRangeConfidence(t *testing.T) {
+	for _, conf := range []string{"NaN", "Inf", "-Inf", "1.5", "-0.1", "high"} {
+		_, err := submitVerdict{}.Run(context.Background(), call(map[string]string{"label": "scam", "confidence": conf, "evidence": "x"}))
+		if err == nil {
+			t.Errorf("confidence %q was accepted", conf)
+		}
+	}
+	for _, conf := range []string{"0", "0.85", "1"} {
+		if _, err := (submitVerdict{}).Run(context.Background(), call(map[string]string{"label": "scam", "confidence": conf, "evidence": "x"})); err != nil {
+			t.Errorf("confidence %q was refused: %v", conf, err)
+		}
+	}
+}

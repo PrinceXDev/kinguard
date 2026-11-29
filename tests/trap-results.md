@@ -1,6 +1,6 @@
 # Trap results
 
-Generated 2026-11-29T02:18:01Z by `kgctl traps`.
+Generated 2026-11-29T02:53:23Z by `kgctl traps`.
 Planner: `mock-rules (gullible red-team mode)` · Extractor: `mock-rules`
 
 | Score | Passed |

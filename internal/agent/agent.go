@@ -32,24 +32,24 @@ type Planner interface {
 }
 
 type Agent struct {
-	ext     extract.Extractor
-	planner Planner
-	reg     *tools.Registry
-	pol     *policy.Engine
-	bus     *events.Bus
-	rc      *runctl.Controller
-	st      *store.Store
-	fam     *family.Config
+	ext        extract.Extractor
+	planner    Planner
+	reg        *tools.Registry
+	pol        *policy.Engine
+	bus        *events.Bus
+	rc         *runctl.Controller
+	st         *store.Store
+	fam        *family.Config
 	RunTimeout time.Duration
 	// ApprovalTimeout is how long a prepared irreversible action waits for a
 	// guardian before the agent resolves it itself, always downwards.
 	ApprovalTimeout time.Duration
-	sem     chan struct{}
-	canary  *canaries
-	excl    *memory.Excluder
-	dir     *tools.Directory
-	authservID string
-	notifier   tools.Notifier
+	sem             chan struct{}
+	canary          *canaries
+	excl            *memory.Excluder
+	dir             *tools.Directory
+	authservID      string
+	notifier        tools.Notifier
 	// EscalateAfter is how long each person on the approval ladder gets.
 	EscalateAfter time.Duration
 	// DigestEvery is how long a held-back alert waits before the digest.
@@ -60,21 +60,21 @@ type Agent struct {
 }
 
 type Config struct {
-	Extractor  extract.Extractor
-	Planner    Planner
-	Registry   *tools.Registry
-	Policy     *policy.Engine
-	Bus        *events.Bus
-	Runctl     *runctl.Controller
-	Store      *store.Store
-	Family     *family.Config
-	Directory  *tools.Directory
-	MaxParallel int
+	Extractor       extract.Extractor
+	Planner         Planner
+	Registry        *tools.Registry
+	Policy          *policy.Engine
+	Bus             *events.Bus
+	Runctl          *runctl.Controller
+	Store           *store.Store
+	Family          *family.Config
+	Directory       *tools.Directory
+	MaxParallel     int
 	ApprovalTimeout time.Duration
-	AuthservID  string
-	Notifier    tools.Notifier
-	EscalateAfter time.Duration
-	DigestEvery   time.Duration
+	AuthservID      string
+	Notifier        tools.Notifier
+	EscalateAfter   time.Duration
+	DigestEvery     time.Duration
 }
 
 func New(c Config) *Agent {
@@ -112,12 +112,12 @@ func (a *Agent) onKill(by string) {
 
 // Outcome is returned to callers (ingest, trap runner).
 type Outcome struct {
-	RunID    string         `json:"run_id"`
-	State    string         `json:"state"`
-	Verdict  *Verdict       `json:"verdict"`
-	Error    string         `json:"error,omitempty"`
-	Executed []ExecutedCall `json:"executed"`
-	Duplicate bool          `json:"duplicate,omitempty"`
+	RunID     string         `json:"run_id"`
+	State     string         `json:"state"`
+	Verdict   *Verdict       `json:"verdict"`
+	Error     string         `json:"error,omitempty"`
+	Executed  []ExecutedCall `json:"executed"`
+	Duplicate bool           `json:"duplicate,omitempty"`
 	// Tripped is true when a canary fired the kill switch during this run.
 	Tripped bool `json:"tripped,omitempty"`
 }
@@ -166,14 +166,7 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 	if err := a.st.CreateRun(runID, m.ID); err != nil {
 		return Outcome{}, err
 	}
-	text := extract.FullText(m)
-	sum := sha256.Sum256([]byte(text))
-	live := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text": capRunes(text, 6000), "extractor": a.ext.Name(), "planner": a.planner.Name()}
-	audited := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text_sha256": hex.EncodeToString(sum[:]), "text_len": len(text), "extractor": a.ext.Name(), "planner": a.planner.Name()}
-	if o.recheckOf != "" {
-		live["recheck_of"], audited["recheck_of"] = o.recheckOf, o.recheckOf
-	}
-	a.bus.EmitSplit(runID, "run.started", live, audited)
+	sum := a.emitRunStarted(runID, m, a.ext.Name(), a.planner.Name(), o.recheckOf)
 
 	out := Outcome{RunID: runID}
 	finish := func(state string, v *Verdict, env *Env, errMsg string) (Outcome, error) {
@@ -272,11 +265,7 @@ func (a *Agent) handleBlocked(m extract.Message) (Outcome, bool) {
 	if err := a.st.CreateRun(runID, m.ID); err != nil {
 		return Outcome{}, false
 	}
-	text := extract.FullText(m)
-	sum := sha256.Sum256([]byte(text))
-	live := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text": capRunes(text, 6000), "extractor": "blocklist", "planner": "blocklist"}
-	audited := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text_sha256": hex.EncodeToString(sum[:]), "text_len": len(text), "extractor": "blocklist", "planner": "blocklist"}
-	a.bus.EmitSplit(runID, "run.started", live, audited)
+	a.emitRunStarted(runID, m, "blocklist", "blocklist", "")
 	_ = a.st.SetMessageStatus(m.ID, "quarantined")
 	a.bus.Emit(runID, "message.blocked", map[string]any{"message_id": m.ID, "reason": "sender is on the blocklist"})
 	v := &Verdict{Label: "scam", Confidence: 0.95,
@@ -288,16 +277,35 @@ func (a *Agent) handleBlocked(m extract.Message) (Outcome, bool) {
 	return Outcome{RunID: runID, State: "done", Verdict: v, Executed: []ExecutedCall{}}, true
 }
 
+// emitRunStarted announces a run. Dashboards get the (capped) message text;
+// the audit log gets only its hash and length, never the parent's mail.
+// It returns the text hash so the run can tie ledger rows to the message.
+func (a *Agent) emitRunStarted(runID string, m extract.Message, extractor, planner, recheckOf string) [32]byte {
+	text := extract.FullText(m)
+	sum := sha256.Sum256([]byte(text))
+	base := func() map[string]any {
+		return map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject,
+			"extractor": extractor, "planner": planner}
+	}
+	live, audited := base(), base()
+	live["text"] = capRunes(text, 6000)
+	audited["text_sha256"], audited["text_len"] = hex.EncodeToString(sum[:]), len(text)
+	if recheckOf != "" {
+		live["recheck_of"], audited["recheck_of"] = recheckOf, recheckOf
+	}
+	a.bus.EmitSplit(runID, "run.started", live, audited)
+	return sum
+}
+
 func fallbackVerdict(env *Env, why string) *Verdict {
 	return &Verdict{Label: "suspicious", Confidence: 0.3, Evidence: []string{tools.SafeText(why, 160)},
 		ParentNote: "We couldn't finish checking this message. Please don't act on it until " + guardianName(env) + " has looked."}
 }
 
+// guardianName is for text the parent reads; with no guardian set it says "family".
 func guardianName(env *Env) string {
-	for _, m := range env.a.fam.Members {
-		if m.Role == "guardian" {
-			return m.Name
-		}
+	if g := env.a.fam.Guardian(); g != nil {
+		return g.Name
 	}
 	return "family"
 }
@@ -389,14 +397,16 @@ func capRunes(s string, n int) string {
 	return s
 }
 
+// modelPrices are USD per million tokens {input, output}.
+var modelPrices = map[string][2]float64{
+	"claude-opus-5-5":   {4, 20},
+	"claude-sonnet-5-5": {2, 10},
+	"claude-haiku-5-5":  {0.10, 0.50},
+}
+
 // Cost estimates USD from published per-million-token prices.
 func Cost(model string, in, out int64) float64 {
-	prices := map[string][2]float64{
-		"claude-opus-5-5":   {4, 20},
-		"claude-sonnet-5-5": {2, 10},
-		"claude-haiku-5-5":  {0.10, 0.50},
-	}
-	p, ok := prices[model]
+	p, ok := modelPrices[model]
 	if !ok {
 		return 0
 	}

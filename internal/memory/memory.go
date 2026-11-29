@@ -185,7 +185,7 @@ func Fingerprint(text string) (string, bool) {
 	var acc [64]int
 	for i := 0; i+3 <= len(words); i++ {
 		h := fnv.New64a()
-		h.Write([]byte(words[i] + " " + words[i+1] + " " + words[i+2]))
+		_, _ = h.Write([]byte(words[i] + " " + words[i+1] + " " + words[i+2])) // hash writes never fail
 		v := h.Sum64()
 		for b := 0; b < 64; b++ {
 			if v&(1<<b) != 0 {

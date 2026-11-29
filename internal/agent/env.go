@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -76,17 +77,17 @@ type ExecutedCall struct {
 	OK      bool              `json:"ok"`
 }
 
-func (e *Env) Message() extract.Message    { return e.msg }
-func (e *Env) Extraction() extract.Result  { return e.ext }
-func (e *Env) RunID() string               { return e.runID }
-func (e *Env) Verdict() *Verdict           { return e.verdict }
-func (e *Env) Executed() []ExecutedCall    { return e.executed }
-func (e *Env) ParentName() string          { return e.a.fam.ParentName }
-func (e *Env) ToolSpecs() []tools.Spec     { return e.a.reg.Specs() }
-func (e *Env) Context() context.Context    { return e.ctx }
-func (e *Env) Pressure() pressure.Profile  { return e.pressure }
-func (e *Env) Memory() memory.Recall       { return e.memory }
-func (e *Env) Sender() sender.Facts        { return e.sender }
+func (e *Env) Message() extract.Message           { return e.msg }
+func (e *Env) Extraction() extract.Result         { return e.ext }
+func (e *Env) RunID() string                      { return e.runID }
+func (e *Env) Verdict() *Verdict                  { return e.verdict }
+func (e *Env) Executed() []ExecutedCall           { return e.executed }
+func (e *Env) ParentName() string                 { return e.a.fam.ParentName }
+func (e *Env) ToolSpecs() []tools.Spec            { return e.a.reg.Specs() }
+func (e *Env) Context() context.Context           { return e.ctx }
+func (e *Env) Pressure() pressure.Profile         { return e.pressure }
+func (e *Env) Memory() memory.Recall              { return e.memory }
+func (e *Env) Sender() sender.Facts               { return e.sender }
 func (e *Env) Value(h string) (taint.Value, bool) { v, ok := e.values[h]; return v, ok }
 
 func buildValues(m extract.Message, ext extract.Result, a *Agent) map[string]taint.Value {
@@ -299,8 +300,10 @@ func handleOrLiteral(raw string) string {
 // parseVerdict keeps the planner's label, confidence and evidence; the
 // parent's note comes from a template, never from the planner's own words.
 func parseVerdict(a map[string]string, f tools.Facts) *Verdict {
-	var conf float64
-	fmt.Sscanf(a["confidence"], "%g", &conf)
+	conf, err := strconv.ParseFloat(strings.TrimSpace(a["confidence"]), 64)
+	if err != nil || !(conf >= 0 && conf <= 1) { // also rejects NaN
+		conf = 0
+	}
 	ev := []string{} // never nil: JSON must be [] not null for clients
 	for _, s := range strings.Split(a["evidence"], ";") {
 		if s = strings.TrimSpace(s); s != "" {
@@ -313,13 +316,13 @@ func parseVerdict(a map[string]string, f tools.Facts) *Verdict {
 // facts are the enums and configured names tools may put in front of people.
 func (e *Env) facts() tools.Facts {
 	return tools.Facts{
-		ParentName:   e.a.fam.ParentName,
-		GuardianName: guardianName(e),
-		Channel:      e.msg.Channel,
-		Tactics:      e.pressure.Top,
-		Asks:         askKinds(e.ext),
-		Injections:   len(e.ext.InjectionSpans),
-		SeenBefore:   e.memory.Seen,
+		ParentName:     e.a.fam.ParentName,
+		GuardianName:   guardianName(e),
+		Channel:        e.msg.Channel,
+		Tactics:        e.pressure.Top,
+		Asks:           askKinds(e.ext),
+		Injections:     len(e.ext.InjectionSpans),
+		SeenBefore:     e.memory.Seen,
 		SenderMismatch: e.sender.Mismatch(),
 	}
 }

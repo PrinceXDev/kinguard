@@ -56,17 +56,13 @@ func (t blockSender) Run(_ context.Context, c Call) (Result, error) {
 	}
 	// A From header is spoofable. Blocking a spoofed family or bank address
 	// would silence the real one, so those are quarantined but never blocked.
-	if why := t.protected(v); why != "" {
+	if why := ProtectedContact(t.fam, t.dir, v); why != "" {
 		return Result{}, errf("refused: sender matches %s; spoofed senders are quarantined, not blocked", why)
 	}
 	if err := t.st.Block(v, "sender", c.RunID); err != nil {
 		return Result{}, err
 	}
 	return Result{Data: map[string]any{"blocked": true}, Summary: "sender blocked locally"}, nil
-}
-
-func (t blockSender) protected(key string) string {
-	return ProtectedContact(t.fam, t.dir, key)
 }
 
 // ProtectedContact says which trusted contact a block key belongs to, or "".
@@ -265,7 +261,7 @@ func (t draftReport) Run(_ context.Context, c Call) (Result, error) {
 	p := filepath.Join(dir, c.RunID+".md")
 	body := fmt.Sprintf("# Draft scam report\n\nRun: %s\nCreated: %s\nStatus: DRAFT, not submitted\n\n%s\n",
 		c.RunID, time.Now().UTC().Format(time.RFC3339), ReportText(c.Facts))
-	if err := os.WriteFile(p, []byte(body), 0o640); err != nil {
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		return Result{}, err
 	}
 	return Result{Data: map[string]any{"drafted": true}, Summary: "report drafted"}, nil
@@ -289,8 +285,10 @@ func (submitVerdict) Run(_ context.Context, c Call) (Result, error) {
 	if l != "safe" && l != "suspicious" && l != "scam" {
 		return Result{}, errf("label must be safe, suspicious or scam")
 	}
-	if _, err := strconv.ParseFloat(arg(c, "confidence"), 64); err != nil {
-		return Result{}, errf("confidence must be a number")
+	// ParseFloat accepts "NaN" and "Inf"; either would make the verdict event
+	// unmarshalable and drop it from the audit log, so require a real 0..1.
+	if f, err := strconv.ParseFloat(arg(c, "confidence"), 64); err != nil || !(f >= 0 && f <= 1) {
+		return Result{}, errf("confidence must be a number from 0 to 1")
 	}
 	return Result{Data: map[string]any{"recorded": true}, Summary: "verdict " + l}, nil
 }

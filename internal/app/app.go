@@ -154,6 +154,10 @@ func (a *App) RecheckInterrupted() int {
 }
 
 func (a *App) Close() {
-	a.Store.Close()
-	a.Audit.Close()
+	if err := a.Store.Close(); err != nil {
+		slog.Warn("closing store", "err", err)
+	}
+	if err := a.Audit.Close(); err != nil {
+		slog.Warn("closing audit log", "err", err)
+	}
 }
