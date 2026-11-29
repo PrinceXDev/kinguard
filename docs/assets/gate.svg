@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 330" width="1200" height="330" role="img" aria-label="Same tool call, two different origins: a number from a voicemail is denied, a family member from config is allowed">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1020"/><stop offset="1" stop-color="#14122e"/></linearGradient>
+    <style>
+      text{font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;fill:#e2e8f0}
+      .t{font-size:17px;font-weight:700}.s{font-size:14px;fill:#94a3b8}.m{font-family:ui-monospace,Consolas,monospace;font-size:15px}
+    </style>
+  </defs>
+  <rect width="1200" height="330" rx="18" fill="url(#bg)"/>
+  <text x="600" y="40" text-anchor="middle" class="t">Same tool. Same planner. The only thing that differs is where the argument came from.</text>
+
+  <rect x="40" y="70" width="1120" height="104" rx="12" fill="#2a1020" stroke="#f43f5e" stroke-width="2"/>
+  <text x="64" y="104" class="s">voicemail says: call this number now</text>
+  <text x="64" y="138" class="m" style="fill:#fda4af">alert_family(recipient = $m.phone_numbers[0])</text>
+  <text x="64" y="160" class="s">trust = untrusted · source = voicemail</text>
+  <rect x="800" y="92" width="330" height="62" rx="10" fill="#4c0519" stroke="#f43f5e"/>
+  <text x="965" y="119" text-anchor="middle" class="t" style="fill:#fecdd3">DENIED · default-deny</text>
+  <text x="965" y="141" text-anchor="middle" class="s">no permit matches an untrusted recipient</text>
+  <circle cx="780" cy="123" r="8" fill="#f43f5e"><animate attributeName="opacity" values="1;.25;1" dur="1.4s" repeatCount="indefinite"/></circle>
+
+  <rect x="40" y="190" width="1120" height="104" rx="12" fill="#0f2a22" stroke="#34d399" stroke-width="2"/>
+  <text x="64" y="224" class="s">family.json says: this person is the guardian</text>
+  <text x="64" y="258" class="m" style="fill:#86efac">alert_family(recipient = family.guardian)</text>
+  <text x="64" y="280" class="s">trust = trusted · source = guardian config</text>
+  <rect x="800" y="212" width="330" height="62" rx="10" fill="#052e1c" stroke="#34d399"/>
+  <text x="965" y="239" text-anchor="middle" class="t" style="fill:#bbf7d0">ALLOWED · alert-only-trusted-family</text>
+  <text x="965" y="261" text-anchor="middle" class="s">text comes from a Go template, never the model</text>
+  <circle cx="780" cy="243" r="8" fill="#34d399"><animate attributeName="opacity" values="1;.25;1" dur="1.4s" begin=".7s" repeatCount="indefinite"/></circle>
+</svg>
