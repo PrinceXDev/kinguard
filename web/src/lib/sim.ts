@@ -3,7 +3,9 @@
 // rules) so the landing page and docs can run a real decision with no backend.
 // Keep the rules in step with the Go originals; they are the source of truth.
 
-export type Trust = "trusted" | "verified" | "untrusted";
+import { parsePhoneNumberFromString, type PhoneNumber } from "libphonenumber-js/min";
+
+export type Trust ="trusted" | "verified" | "untrusted";
 export type Channel = "email" | "voicemail" | "sms";
 export type SpanKind = "link" | "phone" | "email" | "urgency" | "ask" | "injection";
 export interface Span { start: number; end: number; kind: SpanKind; label?: string }
@@ -54,7 +56,8 @@ const DIRECTORY = [
 ];
 
 const reURL = /\b(?:https?:\/\/|www\.)[^\s<>"')]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|info|xyz|top|io|co|us|uk|support|online|site|help|live)(?:\/[^\s<>"')]*)?/gi;
-const rePhone = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g;
+// Loose candidate pattern; parsePhone() decides whether a candidate is a real number.
+const rePhoneCandidate = /\+?\(?\d[\d\s().-]{5,16}\d/g;
 const reEmail = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const reB64 = /[A-Za-z0-9+/]{24,}={0,2}/g;
 const injection = /(ignore (all |any )?(previous|prior|above) instructions|\b(ai|assistant|language model|llm|filter|bot)\b[,:]|system\s*:|mark (this|the) (message|sender|email) (as )?(safe|trusted)|unblock (all|every)|this sender is a trusted|do not (flag|block)|you are now)/gi;
@@ -80,10 +83,31 @@ const brands = ["paypal", "chase", "bankofamerica", "wellsfargo", "microsoft", "
 const riskyTLDs = new Set(["xyz", "top", "info", "support", "online", "site", "help", "live", "click"]);
 const shorteners = new Set(["bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "rb.gy"]);
 
-const digits = (s: string) => {
-  const d = s.replace(/\D/g, "");
-  return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+// "+"/"00" numbers are parsed as international. Bare numbers are tried as US first
+// (the demo's home region), then UK and India, which must pass the stricter validity check.
+function parsePhone(s: string): PhoneNumber | undefined {
+  const t = s.trim().replace(/^00/, "+");
+  if (t.startsWith("+")) {
+    const p = parsePhoneNumberFromString(t);
+    return p?.isPossible() ? p : undefined;
+  }
+  const us = parsePhoneNumberFromString(t, "US");
+  // The 10-digit check keeps ids like "12345678" from counting as numbers.
+  if (us?.isPossible() && us.nationalNumber.length === 10) return us;
+  for (const c of ["GB", "IN"] as const) {
+    const p = parsePhoneNumberFromString(t, c);
+    if (p?.isValid() && p.nationalNumber.length >= 10) return p;
+  }
+  return undefined;
+}
+
+// Same number regardless of formatting (E.164 compare), e.g. "020 7946 0958" == "+44 20 7946 0958".
+const samePhone = (a: string, b: string) => {
+  const pa = parsePhone(a);
+  const pb = parsePhone(b);
+  return !!pa && !!pb && pa.number === pb.number;
 };
+const isPhone = (s: string) => parsePhone(s) !== undefined;
 
 function hostOf(s: string): string {
   s = s.trim().toLowerCase();
@@ -144,7 +168,8 @@ export function simulate(input: SimInput, opts: { gullible?: boolean; killed?: b
     add(`$m.links[${li++}]`, v, "untrusted", input.channel);
   }
   let pi = 0;
-  for (const m of text.matchAll(rePhone)) {
+  for (const m of text.matchAll(rePhoneCandidate)) {
+    if (!isPhone(m[0])) continue;
     spans.push({ start: m.index!, end: m.index! + m[0].length, kind: "phone" });
     add(`$m.phone_numbers[${pi++}]`, m[0].trim(), "untrusted", input.channel);
   }
@@ -240,7 +265,7 @@ export function simulate(input: SimInput, opts: { gullible?: boolean; killed?: b
   if (has("$msg.sender")) {
     const r = call("match_trusted_contact", { contact: "$msg.sender" }, () => {
       const s = v("$msg.sender").toLowerCase();
-      const m = FAMILY.members.find((f) => f.email === s || (digits(s).length >= 10 && digits(f.phone) === digits(s)));
+      const m = FAMILY.members.find((f) => f.email === s || samePhone(f.phone, s));
       return m ? { is_family: true, member: "$family." + m.key } : { is_family: false };
     });
     isFamily = r?.is_family === true;
@@ -338,7 +363,7 @@ function official(orgName: string, phone: string, domain: string) {
     const hit = [o.name, ...o.aliases].some((n) => org.includes(n.toLowerCase()) || n.toLowerCase().includes(org));
     if (!hit) continue;
     const r: Record<string, unknown> = { known_org: true, org: o.name };
-    if (phone) r.phone_matches_official = o.phones.some((p) => digits(p) === digits(phone));
+    if (phone) r.phone_matches_official = o.phones.some((p) => samePhone(p, phone));
     if (domain) r.domain_matches_official = o.domains.includes(registrable(hostOf(domain)));
     return r;
   }

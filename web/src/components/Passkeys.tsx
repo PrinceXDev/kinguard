@@ -122,7 +122,7 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
                       <span>
                         🔑 {k.label} <span className="text-muted">· {ago(k.last_used_at)}</span>
                       </span>
-                      <button onClick={() => revoke(k)} className="text-muted hover:text-red-300" title="Revoke this passkey">
+                      <button onClick={() => revoke(k)} className="text-muted hover:text-red-300" title="Revoke this passkey" aria-label={`Revoke passkey ${k.label}`}>
                         revoke
                       </button>
                     </li>

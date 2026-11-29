@@ -222,6 +222,7 @@ export default function Home() {
               onChange={(e) => setTokenInput(e.target.value)}
               className="mt-4 w-full rounded-lg border border-line bg-black/40 px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
               placeholder="paste token"
+              aria-label="Access token"
               aria-invalid={!!tokenErr}
               aria-describedby={tokenErr ? "unlock-error" : undefined}
             />
@@ -248,7 +249,7 @@ export default function Home() {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-line bg-[var(--panel-2)] px-4 py-2 font-mono text-sm shadow-xl">{toast}</div>
+        <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-line bg-[var(--panel-2)] px-4 py-2 font-mono text-sm shadow-xl">{toast}</div>
       )}
     </main>
   );

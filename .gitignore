@@ -10,6 +10,9 @@ bin/
 # traces/soak location and anything pointed there by KG_SOAK_DIR. Only the
 # soak *report* (traces/soak-<date>.md) belongs in the repo.
 traces/soak/
+# Live audit log and its anchor are generated at runtime and tied to the local signing key.
+traces/audit.jsonl
+traces/anchor.jsonl
 traces/soak*/
 !traces/soak-*.md
 
