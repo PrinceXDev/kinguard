@@ -22,7 +22,8 @@ This page lists who might attack Kinguard, what they can try, and what stops the
 | Attacker | Can do | Cannot do (assumed) |
 |---|---|---|
 | **Scammer** | Send any email, voicemail or SMS; fake the From address and caller id; hide text; encode instructions | Send from a real family address or number; reach the dashboard or API |
-| **Network caller** | Hit the API ports if they are exposed | Know the guardian token or webhook secret |
+| **Network caller** | Hit the API ports if they are exposed | Know the guardian token or webhook secret; hold a guardian's passkey device and unlock it |
+| **Token holder** | Use a leaked `KG_GUARDIAN_TOKEN` | Approve, reject, undo or invite once any guardian has a passkey: the token then only pulls the kill switch |
 | **Local user on the host** | Read and write files in `data/` and `traces/` | (out of scope: a host compromise defeats most controls) |
 
 ## Attacks and controls
@@ -59,7 +60,9 @@ These are real, current weaknesses. Each one names the code that shows it.
 |---|---|
 | **Benign-looking scams** | A message with no link, no ask and no pressure can be marked `safe`. Damage is still bounded: nothing irreversible happens without the guardian. |
 | **The family file is the root of trust** | If `config/family.json` lists a wrong number, the agent trusts it. |
-| **Shared guardian token** | One bearer token for all guardians, not per-person passkeys. Anyone holding it can kill, re-arm, approve and inject demo messages. |
+| **Shared token before enrolment** | Until the first guardian enrols a passkey, `KG_GUARDIAN_TOKEN` still approves, and anyone holding it can kill, re-arm, approve and inject demo messages. After enrolment it keeps only the kill switch and the demo trigger. Run `kgctl passkeys invite guardian` on day one. |
+| **Session decisions are not signed** | With a passkey session, approving a freeze and unfreezing a card need a fresh signature; rejecting, undoing a block or quarantine, forget, purge and re-arm only need the 12-hour session. They are attributed to the person but a stolen session token could make them. |
+| **Recovery is a local reset** | `kgctl passkeys reset --yes` hands decisions back to the shared token. It needs write access to the data directory (the same as the `KILL` file), and the next start writes `passkey.reset` into the signed log. |
 | **Reads are open by default** | With `KG_VIEW_TOKEN` empty, reads (`/api/state`, `/api/runs`, `/api/stream` and so on) are open to anything that can reach the port. Set it, or keep the API on `127.0.0.1`. The view token is one shared secret, like the guardian token. |
 | **Client IP is taken from headers** | The router uses chi's `RealIP` middleware, which trusts `X-Forwarded-For` / `X-Real-IP`. A client that reaches the API directly can change its rate-limit key. |
 | **Quarantine is local** | A blocked sender's next message is closed on arrival, but `quarantine_message` only marks the message in Kinguard; the real mailbox is unchanged. |

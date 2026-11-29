@@ -53,6 +53,11 @@ API calls time out after 5 seconds.
 | `status` | Show agent state | API |
 | `verify-audit` | Verify hash chain and signatures | local files |
 | `replay <run_id>` | Print a run's audit timeline | local files |
+| `passkeys` | List who holds a passkey, and whether the shared token is retired | API |
+| `passkeys invite <member>` | Print a one-time enrolment link for a family member | API |
+| `passkeys revoke <id>` | Revoke a lost passkey; its sessions end at once | API |
+| `passkeys reset --yes` | Recovery: revoke every passkey (stop `kinguardd` first) | local database |
+| `verify-approvals` | Re-check every passkey-signed approval and unfreeze from the audit log | local files |
 | `traps <dir>...` | Run trap fixtures through the real pipeline | in-process agent |
 | `send <file>...` | Inject fixture messages into the running agent | API |
 | `mail <file>...` | Deliver email fixtures to Mailpit over SMTP | SMTP |
@@ -221,6 +226,38 @@ nothing changed; run again without --dry-run to clear
 ```
 
 Clears the subject, body and stored headers of messages older than `--older-than` (default `KG_RETENTION`), through the API so the clear is written to the signed audit log. Cases still open are skipped, and it is refused while the kill switch is on. Minimum `48h`. See [Data retention](/docs/configuration#data-retention).
+
+### passkeys
+
+```bash
+go run ./cmd/kgctl passkeys invite guardian
+go run ./cmd/kgctl passkeys
+```
+
+```text
+Send Asha this one-time link (works once, until 2026-11-29T05:04:05Z):
+
+  http://localhost:3000/enroll#k-VYFTqs-cA8LNmG3UvX3x5Y
+
+Asha     guardian   Windows PC       id V54E-kJeGIIbLE…  added 2026-11-29  last used 2026-11-29T04:51:30
+
+shared guardian token: retired for decisions (kill switch still works with it)
+```
+
+The first invite is made with `KG_GUARDIAN_TOKEN`; after that, invites need a guardian's passkey session (in the dashboard), so `kgctl passkeys invite` stops working with the shared token. So do `reject` and `undo`: decisions move to the dashboard. `kill` keeps working. `passkeys reset --yes` writes the database directly and needs no token; the next daemon start logs it. See [Guardian passkeys](/docs/passkeys).
+
+### verify-approvals
+
+```bash
+go run ./cmd/kgctl verify-approvals
+```
+
+```text
+OK    #104    act_89330d62   approved by Asha (passkey:guardian), passkey signature over exactly this verified
+OK    #163    led_2428e80c   unfrozen by Asha (passkey:guardian), passkey signature over exactly this verified
+```
+
+Checks the signed chain first, then each signature against the public key logged at enrolment (or restated after a rotation), over a challenge recomputed from the action id. Needs no daemon and no database. Exits 1 if any signature fails.
 
 ## Common errors
 

@@ -44,11 +44,12 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 | Missing | Today |
 |---|---|
 | Real bank | The card freeze sets `frozen` in a local SQLite table. |
-| Unfreeze, unblock, un-quarantine | No routes or tools. |
+| Unfreeze, unblock, un-quarantine as model tools | The model cannot undo anything. A guardian can, through `POST /api/ledger/{id}/undo`; unfreezing a card needs a fresh passkey tap. |
 | Blocklist enforcement | `block_sender` records senders, but ingest does not check the list. |
 | Quarantine in the mailbox | `quarantine_message` sets a status in Kinguard's database; Mailpit is unchanged. |
 | `verified` trust | Defined and ranked, but nothing produces it. |
-| Per-person guardian auth | One shared bearer token. Passkeys are not built. |
+| Signed decisions beyond freezes | Each guardian has their own passkey, and approving a freeze or unfreezing a card is signed. Reject, undo of a block or quarantine, forget, purge and re-arm use the signed-in session: attributed to the person, not individually signed. See [Guardian passkeys](/docs/passkeys). |
+| Passkey attestation | Attestation is `none`: Kinguard does not check what kind of device holds a passkey. Enrolment is gated by a guardian's one-time invite instead. |
 | Nonce-based web CSP | The dashboard CSP allows `'unsafe-inline'` scripts. |
 | Key management | Data key and audit signing key are local files unless you set `KG_DATA_KEY`. |
 | Retry of interrupted work | A run cut short by a restart is marked `interrupted` and left there. The message is not re-read until someone sends it again. |

@@ -56,7 +56,7 @@ kgctl verify-approvals
 OK    #104    act_89330d62   approved by Asha (passkey:guardian), passkey signature over this freeze verified
 ```
 
-It needs neither the daemon nor the database. It first checks the signed hash chain, then for each `approval.granted` (and each `ledger.undone` that unfroze a card) it takes the public key from the matching `passkey.enrolled` event, recomputes the challenge from the action id, the decision and the logged nonce, and checks the signature. Edit the action id in the log and the check fails. Approvals made with the shared token or Telegram are listed as having no per-person signature.
+It needs neither the daemon nor the database. It first checks the signed hash chain, then for each `approval.granted` (and each `ledger.undone` that unfroze a card) it takes the public key from the matching `passkey.enrolled` event, recomputes the challenge from the action id, the decision and the logged nonce, and checks the signature. Edit the action id in the log and the check fails. Approvals made with the shared token or Telegram are listed as having no per-person signature. When the audit log rotates, each new file restates every passkey public key in a signed `passkey.keys` entry, so archiving old files never strands an approval.
 
 On the dashboard, a signed approval carries a **✓ SIGNED BY ASHA** badge, and **Who can approve → Verify signatures** runs the same check (`GET /api/approvals/verify`).
 
