@@ -138,6 +138,22 @@
   background-clip: text;
   color: transparent;
 }
+/* The reveal animation transforms the inner span, which stops the parent's
+   clipped gradient reaching it, so paint the gradient on the span itself. */
+.gradient-text .word > span {
+  display: inline-block;
+  background: linear-gradient(180deg, #fff 35%, rgba(255, 255, 255, 0.55));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.violet-text > span {
+  display: inline-block;
+  background: linear-gradient(100deg, #c9c1ff, #8b7cff 45%, #46e6a0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .word { display: inline-block; overflow: hidden; vertical-align: top; padding: 0 0.04em 0.12em; margin: 0 -0.04em -0.12em; }
 .word > span { display: inline-block; }
 .scan {
@@ -212,6 +228,10 @@ html[data-theme="light"] body:has(.docs) { background: #fbfbfd; background-image
 .prose-kg li + li { margin-top: 0.35em; }
 .prose-kg li > ul, .prose-kg li > ol { margin-top: 0.35em; }
 .prose-kg li::marker { color: var(--d-muted); }
+/* Embedded widgets and code blocks bring their own list styling. */
+.prose-kg .not-prose ul, .prose-kg .not-prose ol { list-style: none; padding-left: 0; }
+.prose-kg .not-prose li + li { margin-top: 0; }
+.prose-kg .not-prose li::marker { content: none; }
 .prose-kg :not(pre) > code {
   font-family: var(--font-geist-mono), monospace;
   font-size: 0.84em;

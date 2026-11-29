@@ -98,6 +98,7 @@ const Landing = ({ search }: { search: SearchEntry[] }) => {
   const [open, setOpen] = useCommandPalette();
   const [trapFilter, setTrapFilter] = useState<"all" | "scam" | "inject" | "edge" | "real">("all");
   const [active, setActive] = useState("");
+  const [menu, setMenu] = useState(false);
   const { killed, tookMs } = useSyncExternalStore(killStore.subscribe, killStore.get, killStore.server);
 
   // Lenis smooth scroll, driven by GSAP's ticker so ScrollTrigger stays in sync.
@@ -218,7 +219,7 @@ const Landing = ({ search }: { search: SearchEntry[] }) => {
             <Logo />
             Kinguard
           </Link>
-          <div className="hidden items-center md:flex">
+          <div className="hidden items-center lg:flex">
             {NAV.map(([l, h]) => (
               <a key={h} href={h} className={`rounded-full px-3 py-1.5 text-[13.5px] transition ${active === h.slice(1) ? "bg-white/[0.08] text-white" : "text-[#9da2b8] hover:text-white"}`}>
                 {l}
@@ -235,7 +236,31 @@ const Landing = ({ search }: { search: SearchEntry[] }) => {
           <Link href="/dashboard" className="btn btn-primary ml-auto !h-10 !px-4 !text-[13px] sm:ml-1">
             Open dashboard
           </Link>
+          <button
+            onClick={() => setMenu((m) => !m)}
+            aria-expanded={menu}
+            aria-controls="mobile-menu"
+            aria-label={menu ? "Close menu" : "Open menu"}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/[0.08] text-[#9da2b8] transition hover:text-white lg:hidden"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              {menu ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            </svg>
+          </button>
         </nav>
+        {menu && (
+          <div id="mobile-menu" className="mx-auto mt-2 max-w-6xl rounded-3xl border border-white/[0.08] bg-[#0a0b11]/90 p-2 backdrop-blur-xl lg:hidden">
+            {[...NAV, ["Docs", "/docs"] as const].map(([l, h]) => (
+              <a key={h} href={h} onClick={() => setMenu(false)} className="flex min-h-11 items-center rounded-2xl px-4 text-[15px] text-[#c9cde0] transition hover:bg-white/[0.06] hover:text-white">
+                {l}
+              </a>
+            ))}
+            <button onClick={() => { setMenu(false); setOpen(true); }} className="flex min-h-11 w-full items-center justify-between rounded-2xl px-4 text-[15px] text-[#9da2b8] transition hover:bg-white/[0.06] hover:text-white">
+              Search docs
+              <kbd className="rounded border border-white/10 px-1.5 font-mono text-[10.5px]">⌘K</kbd>
+            </button>
+          </div>
+        )}
       </header>
 
       <main>

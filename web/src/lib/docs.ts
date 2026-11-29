@@ -4,7 +4,6 @@
 // (adjacent tab fences become one tab group).
 import fs from "node:fs";
 import path from "node:path";
-import { cacheLife } from "next/cache";
 import { Marked, type Token, type Tokens } from "marked";
 import { createHighlighter, type Highlighter, type LanguageRegistration } from "shiki";
 
@@ -178,6 +177,8 @@ const renderMarkdown = async (src: string, toc: TocItem[], ids: Map<string, numb
     }
   };
   walk(tokens);
+  // Finish highlighting before copying tokens into `out`, or top-level fences stay raw <pre>.
+  await Promise.all(jobs.splice(0));
   // Group adjacent tab="…" fences into one tabbed block.
   const out: Token[] = [];
   for (let i = 0; i < tokens.length; i++) {
@@ -204,11 +205,7 @@ const renderMarkdown = async (src: string, toc: TocItem[], ids: Map<string, numb
 const CALLOUT_TITLES: Record<string, string> = { note: "Note", tip: "Tip", warn: "Warning", danger: "Danger" };
 const CALLOUT_ICONS: Record<string, string> = { note: "ℹ", tip: "✦", warn: "▲", danger: "■" };
 
-// Cached: docs only change when the files do, and Shiki reads the clock,
-// which Cache Components forbids during an uncached prerender.
-export const renderDoc = async (slug: string) => {
-  "use cache";
-  cacheLife("max");
+const renderDocUncached = async (slug: string) => {
   const doc = getRaw(slug);
   if (!doc) return null;
   const toc: TocItem[] = [];
@@ -249,6 +246,16 @@ export const renderDoc = async (slug: string) => {
   const all = listDocs();
   const idx = all.findIndex((d) => d.slug === slug);
   return { meta: doc.meta, raw: doc.body, segments, toc, prev: all[idx - 1] ?? null, next: all[idx + 1] ?? null };
+};
+
+// Pages render per request (nonce CSP), so memoize the Shiki work in production;
+// docs only change when the files do.
+const docCache = new Map<string, ReturnType<typeof renderDocUncached>>();
+export const renderDoc = (slug: string) => {
+  if (process.env.NODE_ENV !== "production") return renderDocUncached(slug);
+  let hit = docCache.get(slug);
+  if (!hit) docCache.set(slug, (hit = renderDocUncached(slug)));
+  return hit;
 };
 
 /** Section-level index for the ⌘K palette: one entry per page and per heading. */

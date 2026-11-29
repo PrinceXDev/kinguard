@@ -72,7 +72,7 @@ These are real, current weaknesses. Each one names the code that shows it.
 | **Hostnames in tool results** | `lookup_domain` and `check_url_reputation` return the host they parsed from a message link. It is short and syntax-limited, but message-derived. |
 | **Simple domain logic** | `registrable` keeps the last two labels (no public suffix list), and brand matching is substring based. For example, "firstnational" contains "irs", so the run reports in `data/reports/` include a false "imitates irs". |
 | **Local key files** | Without `KG_DATA_KEY`, the data key sits in `data/data.key`, next to the data. Production would use a KMS. |
-| **Web CSP** | The dashboard CSP still allows `'unsafe-inline'` scripts for Next's bootstrap; a nonce-based CSP is planned. |
+| **Web CSP** | The dashboard CSP uses a per-request script nonce with `'strict-dynamic'`, so injected inline scripts do not run. Styles still allow `'unsafe-inline'`. |
 | **No audio** | Voicemail is handled as transcripts. No voice-clone detection. |
 
 See also [Limits and FAQ](/docs/limits).

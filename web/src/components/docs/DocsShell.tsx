@@ -73,9 +73,9 @@ const DocsShell = ({ docs, search, groups, children }: { docs: DocMeta[]; search
             <Logo /> Kinguard
           </Link>
           <span className="rounded-md bg-[color-mix(in_oklab,var(--d-accent)_15%,transparent)] px-2 py-0.5 font-mono text-[11px] text-[var(--d-accent)]">docs</span>
-          <button onClick={() => setOpen(true)} className="ml-auto flex h-9 w-full max-w-[280px] items-center gap-2 rounded-lg border border-[var(--d-line)] px-3 text-[13px] text-[var(--d-muted)] transition hover:border-[var(--d-muted)] sm:ml-6">
+          <button onClick={() => setOpen(true)} className="ml-auto flex h-9 w-full min-w-0 max-w-[280px] items-center gap-2 rounded-lg border border-[var(--d-line)] px-3 text-[13px] text-[var(--d-muted)] transition hover:border-[var(--d-muted)] sm:ml-6">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-            <span className="flex-1 text-left">Search docs…</span>
+            <span className="flex-1 truncate whitespace-nowrap text-left">Search docs…</span>
             <kbd className="hidden rounded border border-[var(--d-line)] px-1.5 font-mono text-[10.5px] sm:inline">⌘K</kbd>
           </button>
           <div className="hidden items-center gap-4 text-[13.5px] text-[var(--d-muted)] md:flex sm:ml-auto">
