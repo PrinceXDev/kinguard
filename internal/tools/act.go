@@ -204,13 +204,7 @@ func (t alertFamily) Run(ctx context.Context, c Call) (Result, error) {
 			return Result{}, err
 		}
 		if slot == 0 {
-			// Only the directory's own name is kept: the claimed org is message text.
-			org, _, _, _ := t.dir.Find(c.Facts.ClaimedOrg)
-			if err := t.st.AddDigest(m.Key, level, c.RunID, normalizeChannel(c.Facts.Channel), org); err != nil {
-				return Result{}, err
-			}
-			return Result{Data: map[string]any{"sent": false, "held_for_digest": true, "to": m.Name, "level": level},
-				Summary: "alert budget reached; held for the digest to " + m.Name}, nil
+			return t.holdForDigest(m, level, c)
 		}
 	}
 	ch, err := t.n.Send(ctx, m, "[Kinguard] "+body)
@@ -221,6 +215,17 @@ func (t alertFamily) Run(ctx context.Context, c Call) (Result, error) {
 		return Result{}, err
 	}
 	return Result{Data: map[string]any{"sent": true, "to": m.Name, "via": ch, "level": level}, Summary: "alerted " + m.Name}, nil
+}
+
+// holdForDigest queues an alert the budget turned away. Only the directory's
+// own org name is kept: the claimed org is message text.
+func (t alertFamily) holdForDigest(m *family.Member, level string, c Call) (Result, error) {
+	org, _, _, _ := t.dir.Find(c.Facts.ClaimedOrg)
+	if err := t.st.AddDigest(m.Key, level, c.RunID, normalizeChannel(c.Facts.Channel), org); err != nil {
+		return Result{}, err
+	}
+	return Result{Data: map[string]any{"sent": false, "held_for_digest": true, "to": m.Name, "level": level},
+		Summary: "alert budget reached; held for the digest to " + m.Name}, nil
 }
 
 // ---- prepare_card_freeze (phase 1 of 2) ------------------------------------

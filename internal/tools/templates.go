@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/kinguard/kinguard/internal/store"
 )
 
 // Every sentence a person reads (family alerts, the parent's note, the draft
@@ -134,43 +136,51 @@ const (
 // DigestText sums up alerts held back by the budget, then lists up to maxLines
 // of them by level, channel and claimed organisation. Never message text.
 func DigestText(member, parent string, items []DigestEntry, maxLines int, since time.Duration) string {
-	levels := map[string]int{}
-	for _, it := range items {
-		levels[it.Level]++
-	}
-	total := 0
-	for _, n := range levels {
-		total += n
-	}
 	mins := int(since.Round(time.Minute).Minutes())
-	var parts []string
-	if n := levels[AlertScam]; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d likely scam(s)", n))
-	}
-	if n := levels[AlertSuspicious]; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d suspicious", n))
-	}
-	if n := total - levels[AlertScam] - levels[AlertSuspicious]; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d other", n))
-	}
-	var list strings.Builder
-	for i, it := range items {
-		if i == maxLines {
-			fmt.Fprintf(&list, "\n…and %d more.", len(items)-i)
-			break
-		}
-		fmt.Fprintf(&list, "\n- %s, %s, %s", digestLevelWords(it.Level), channelOrMessage(it.Channel), orgWords(it.Org))
-	}
 	return fmt.Sprintf("[Kinguard] Digest for %s: %d more message(s) to %s were flagged in the last %d min (%s). Kinguard held these alerts back so you are not flooded; each is handled and listed in the dashboard.%s",
-		member, total, parent, mins, strings.Join(parts, ", "), list.String())
+		member, len(items), parent, mins, digestCounts(items), digestList(items, maxLines))
 }
 
 // DigestEntry is one held alert as the digest shows it. Org must already be a
 // vetted directory name or "".
-type DigestEntry struct {
-	Level   string `json:"level"`
-	Channel string `json:"channel"`
-	Org     string `json:"org"`
+type DigestEntry = store.DigestItem
+
+// digestCounts renders "2 likely scam(s), 1 suspicious, 1 other".
+func digestCounts(items []DigestEntry) string {
+	var scam, suspicious, other int
+	for _, it := range items {
+		switch it.Level {
+		case AlertScam:
+			scam++
+		case AlertSuspicious:
+			suspicious++
+		default:
+			other++
+		}
+	}
+	var parts []string
+	for _, p := range []struct {
+		n     int
+		label string
+	}{{scam, "likely scam(s)"}, {suspicious, "suspicious"}, {other, "other"}} {
+		if p.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.label))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// digestList renders one "- level, channel, org" line per alert, up to max.
+func digestList(items []DigestEntry, max int) string {
+	var b strings.Builder
+	for i, it := range items {
+		if i == max {
+			fmt.Fprintf(&b, "\n…and %d more.", len(items)-i)
+			break
+		}
+		fmt.Fprintf(&b, "\n- %s, %s, %s", digestLevelWords(it.Level), channelOrMessage(it.Channel), orgWords(it.Org))
+	}
+	return b.String()
 }
 
 func digestLevelWords(level string) string {

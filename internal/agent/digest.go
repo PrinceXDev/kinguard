@@ -38,7 +38,7 @@ func (a *Agent) sendDigest(b store.DigestBatch, now time.Time) {
 		_ = a.st.ClearDigest(b.MemberKey, b.MaxID)
 		return
 	}
-	items := digestEntries(b.Items)
+	items := b.Items
 	text := tools.DigestText(m.Name, a.fam.ParentName, items, digestLineCap(m), now.Sub(b.Oldest))
 	via, err := a.deliver(m, text, "")
 	if err != nil {
@@ -55,14 +55,6 @@ func (a *Agent) sendDigest(b store.DigestBatch, now time.Time) {
 }
 
 const maxAuditedAlerts = 50
-
-func digestEntries(in []store.DigestItem) []tools.DigestEntry {
-	out := make([]tools.DigestEntry, len(in))
-	for i, it := range in {
-		out[i] = tools.DigestEntry{Level: it.Level, Channel: it.Channel, Org: it.Org}
-	}
-	return out
-}
 
 // digestLineCap gives a member reachable only by phone a shorter list, since
 // that digest goes out as a text message.

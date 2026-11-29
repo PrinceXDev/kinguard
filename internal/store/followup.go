@@ -152,9 +152,9 @@ func clean(v string, max int) string {
 
 // DigestItem is one held alert.
 type DigestItem struct {
-	Level   string
-	Channel string
-	Org     string
+	Level   string `json:"level"`
+	Channel string `json:"channel"`
+	Org     string `json:"org"` // a vetted directory name, or ""
 }
 
 // DigestBatch is everything held back for one member.
