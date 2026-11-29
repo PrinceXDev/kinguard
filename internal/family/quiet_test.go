@@ -1,6 +1,8 @@
 package family
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -8,6 +10,33 @@ import (
 func at(hhmm string) time.Time {
 	t, _ := time.Parse("15:04", hhmm)
 	return t
+}
+
+func TestQuietHoursUseMemberTZ(t *testing.T) {
+	// 22:00 UTC is 03:30 in Kolkata (asleep) but 14:00 in Los Angeles (awake).
+	now := time.Date(2026, 1, 15, 22, 0, 0, 0, time.UTC)
+	kol := Member{QuietHours: "22:00-07:00", TZ: "Asia/Kolkata"}
+	la := Member{QuietHours: "22:00-07:00", TZ: "America/Los_Angeles"}
+	if !kol.Quiet(now) {
+		t.Error("Kolkata member should be quiet at 03:30 local")
+	}
+	if la.Quiet(now) {
+		t.Error("Los Angeles member should be awake at 14:00 local")
+	}
+	if !(Member{QuietHours: "22:00-07:00"}).Quiet(now) {
+		t.Error("no tz keeps the clock of the time passed in")
+	}
+}
+
+func TestLoadRejectsBadTZ(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f.json")
+	cfg := `{"parent_name":"P","members":[{"key":"a","tz":"Mars/Base"}]}`
+	if err := os.WriteFile(p, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err == nil {
+		t.Fatal("unknown tz must be rejected")
+	}
 }
 
 func TestQuietHoursCrossMidnight(t *testing.T) {

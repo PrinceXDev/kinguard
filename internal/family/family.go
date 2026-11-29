@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	// Embedded zone data so tz works on hosts without a system tz database (Windows).
+	_ "time/tzdata"
 )
 
 type Member struct {
@@ -20,9 +22,12 @@ type Member struct {
 	Phone          string `json:"phone"`
 	Email          string `json:"email"`
 	TelegramChatID string `json:"telegram_chat_id"`
-	// QuietHours like "22:00-07:00" (daemon's local time): the escalation
-	// ladder skips this member then, unless nobody else is awake.
+	// QuietHours like "22:00-07:00": the escalation ladder skips this member
+	// then, unless nobody else is awake. Read in TZ, or the daemon's local time
+	// when TZ is empty.
 	QuietHours string `json:"quiet_hours,omitempty"`
+	// TZ is an optional IANA zone name (e.g. "Asia/Kolkata") for QuietHours.
+	TZ string `json:"tz,omitempty"`
 }
 
 // Quiet reports whether t falls in the member's quiet hours. A window may
@@ -31,6 +36,12 @@ func (m Member) Quiet(t time.Time) bool {
 	from, to, ok := parseQuiet(m.QuietHours)
 	if !ok {
 		return false
+	}
+	if m.TZ != "" {
+		// Load rejects bad names; if one slips in, keep the daemon's clock.
+		if loc, err := time.LoadLocation(m.TZ); err == nil {
+			t = t.In(loc)
+		}
 	}
 	now := t.Hour()*60 + t.Minute()
 	if from <= to {
@@ -84,6 +95,11 @@ func Load(path string) (*Config, error) {
 		if m.QuietHours != "" {
 			if _, _, ok := parseQuiet(m.QuietHours); !ok {
 				return nil, fmt.Errorf("family member %s: quiet_hours must look like 22:00-07:00", m.Key)
+			}
+		}
+		if m.TZ != "" {
+			if _, err := time.LoadLocation(m.TZ); err != nil {
+				return nil, fmt.Errorf("family member %s: tz %q is not a known IANA time zone (e.g. Asia/Kolkata)", m.Key, m.TZ)
 			}
 		}
 	}
