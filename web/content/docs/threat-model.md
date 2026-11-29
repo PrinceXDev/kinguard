@@ -68,7 +68,7 @@ These are real, current weaknesses. Each one names the code that shows it.
 | **Client IP is taken from headers** | The router uses chi's `RealIP` middleware, which trusts `X-Forwarded-For` / `X-Real-IP`. A client that reaches the API directly can change its rate-limit key. |
 | **Quarantine is local** | A blocked sender's next message is closed on arrival, but `quarantine_message` only marks the message in Kinguard; the real mailbox is unchanged. |
 | **SMS dropped during a kill** | The webhook returns `202` while killed, then the agent refuses the message before storing it. |
-| **Audit truncation** | Removing the last lines of the log is not detected by `verify-audit`. The signing key lives on the same host. |
+| **Audit key on the same host** | Lines cut off the end are caught, because the head is anchored in `traces/anchor.jsonl` and `verify-audit` must reach the newest anchor. But the signing key lives on the same host as both files, so an attacker holding it can re-sign the log and the anchors. Copy a head hash from `GET /api/audit/head` somewhere else to close that. |
 | **Hostnames in tool results** | `lookup_domain` and `check_url_reputation` return the host they parsed from a message link. It is short and syntax-limited, but message-derived. |
 | **Simple domain logic** | `registrable` keeps the last two labels (no public suffix list), and brand matching is substring based. For example, "firstnational" contains "irs", so the run reports in `data/reports/` include a false "imitates irs". |
 | **Local key files** | Without `KG_DATA_KEY`, the data key sits in `data/data.key`, next to the data. Production would use a KMS. |
