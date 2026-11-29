@@ -61,11 +61,9 @@ async function assert(o: Opts) {
 
 export type InviteInfo = { member: string; name: string; relationship: string; role: string; parent_name: string; expires_at: string };
 
-export async function inviteInfo(code: string): Promise<InviteInfo> {
-  const res = await fetch(API + "/api/passkeys/invite/" + encodeURIComponent(code));
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new HttpError(res.status, json.error ?? `HTTP ${res.status}`);
-  return json;
+// The code goes in the body, never a URL, so it stays out of proxy logs.
+export function inviteInfo(code: string): Promise<InviteInfo> {
+  return post<InviteInfo>("/api/passkeys/invite/info", { code });
 }
 
 // enrol creates a passkey for the invited person and signs them in.

@@ -103,7 +103,7 @@ func TestApprovalChallengeIsBoundToActionAndDecision(t *testing.T) {
 
 func TestChallengesAreSingleUseAndScoped(t *testing.T) {
 	m := passkey.NewManager()
-	c := m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeApprove, ActionID: "act_1", Member: "guardian"})
+	c, _ := m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeApprove, ActionID: "act_1", Member: "guardian"})
 	if _, err := m.TakeChallenge(c.ID, passkey.PurposeApprove, "act_2"); err == nil {
 		t.Fatal("used for another action")
 	}
@@ -111,7 +111,7 @@ func TestChallengesAreSingleUseAndScoped(t *testing.T) {
 	if _, err := m.TakeChallenge(c.ID, passkey.PurposeApprove, "act_1"); err == nil {
 		t.Fatal("challenge reusable after a failed attempt")
 	}
-	c = m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeLogin})
+	c, _ = m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeLogin})
 	now := time.Now()
 	m.Now = func() time.Time { return now.Add(3 * time.Minute) }
 	if _, err := m.TakeChallenge(c.ID, passkey.PurposeLogin, ""); err == nil {
@@ -164,6 +164,46 @@ func TestEveryAlgorithmRegistersAndSigns(t *testing.T) {
 			if _, err := rp.VerifyRegistration(reg, r); !errors.Is(err, passkey.ErrAlg) {
 				t.Fatalf("key for alg %d accepted as alg %d: %v", alg, other, err)
 			}
+		}
+	}
+}
+
+// Starting a sign-in needs no login, so pending challenges are capped.
+func TestPendingChallengesAreCapped(t *testing.T) {
+	m := passkey.NewManager()
+	m.MaxChallenges = 3
+	for i := 0; i < 3; i++ {
+		if _, err := m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeLogin}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeLogin}); !errors.Is(err, passkey.ErrTooManyChallenges) {
+		t.Fatalf("want ErrTooManyChallenges, got %v", err)
+	}
+	// Expired ones make room again.
+	now := time.Now()
+	m.Now = func() time.Time { return now.Add(3 * time.Minute) }
+	if _, err := m.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeLogin}); err != nil {
+		t.Fatalf("cap did not free after expiry: %v", err)
+	}
+}
+
+func TestOriginBelongs(t *testing.T) {
+	cases := []struct {
+		origin, rp string
+		ok         bool
+	}{
+		{"http://localhost:3000", "localhost", true},
+		{"https://kinguard.example", "kinguard.example", true},
+		{"https://app.kinguard.example", "kinguard.example", true},
+		{"http://kinguard.example", "kinguard.example", false},       // plain http off localhost
+		{"https://kinguard.example.evil", "kinguard.example", false}, // lookalike
+		{"https://evilkinguard.example", "kinguard.example", false},  // not a subdomain
+		{"https://localhost.evil.example", "localhost", false},
+	}
+	for _, c := range cases {
+		if got := passkey.OriginBelongs(c.origin, c.rp); got != c.ok {
+			t.Errorf("%s for %s: got %v", c.origin, c.rp, got)
 		}
 	}
 }

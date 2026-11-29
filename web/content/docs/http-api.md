@@ -21,8 +21,8 @@ The agent serves a small JSON API on `KG_ADDR` (default `127.0.0.1:8080`). Code:
 | GET | `/api/audit/verify` | view | verify the audit log (chain, signatures and anchor) |
 | GET | `/api/audit/head` | view | the current end of the chain, for anchoring off the machine |
 | GET | `/api/passkeys` | view | who holds a passkey (no keys), and whether the shared token is retired |
-| GET | `/api/approvals/verify` | view | re-check every passkey-signed approval and unfreeze from the audit log |
-| GET | `/api/passkeys/invite/{code}` | invite code | who an invite is for (name, role) |
+| GET | `/api/approvals/verify` | view | re-check every passkey-signed approval and unfreeze from the audit log (cached until the log grows) |
+| POST | `/api/passkeys/invite/info` | invite code (in the body) | who an invite is for (name, role) |
 | POST | `/api/passkeys/register/begin`, `/finish` | invite code | enrol a passkey; returns a session |
 | POST | `/api/passkeys/login/begin`, `/finish` | the passkey | sign in; returns a session |
 | POST | `/api/passkeys/invite` | guardian | one-time enrolment link for a family member |
@@ -214,6 +214,7 @@ Both fields are optional. `older_than` defaults to `KG_RETENTION`; days (`30d`) 
 | `403 the shared guardian token is retired…` | the shared token was used for a decision after a guardian enrolled a passkey |
 | `403 … is family, not a guardian …` / `… was not asked about this freeze` | a family member's passkey went beyond what they may do |
 | `400 … needs a fresh passkey tap …` | a passkey session approved or unfroze without a signature from the matching `/begin` route |
+| `503 too many sign-ins in progress…` | more than 1000 passkey challenges are pending; wait for some to expire (2 minutes) |
 | `415` | a body was sent without `Content-Type: application/json` |
 
 ## POST /api/webhooks/sms
@@ -274,6 +275,7 @@ data: {"seq":2,"ts":"2026-11-27T05:18:44.0981419Z","run_id":"run_48f32e98","type
 | `passkey.signed_in` | no | `member`, `name`, `credential_id` |
 | `passkey.refused` | no | `step` (`enrol`, `sign-in`, `approve`, `unfreeze`), `member`, `reason` |
 | `passkey.revoked` | no | `member`, `credential_id`, `by`, `sessions_ended` |
+| `passkey.notified` | no | `kind` (`added`, `revoked`, `reset`), `member`, `to` (who was told) |
 | `passkey.reset` | no | `by` (`local-reset`), `revoked`, `credential_ids`, `members`: written on the first start after `kgctl passkeys reset` |
 | `passkey.keys` | no | `keys` (each `member`, `name`, `credential_id`, `alg`, `public_key`, `revoked_at`): restated at the top of every rotated audit file |
 | `kill.released` | no | `by` (`ui`) |

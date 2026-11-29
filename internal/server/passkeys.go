@@ -240,9 +240,16 @@ func (s *Server) passkeyInvite(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// inviteInfo lets the enrolment page greet the person by name.
+// inviteInfo lets the enrolment page greet the person by name. The code
+// comes in the body, not the path, so it stays out of URLs and proxy logs.
 func (s *Server) passkeyInviteInfo(w http.ResponseWriter, r *http.Request) {
-	inv, err := s.Passkeys.PeekInvite(chi.URLParam(r, "code"))
+	var body struct {
+		Code string `json:"code"`
+	}
+	if !decodeSmall(w, r, &body) {
+		return
+	}
+	inv, err := s.Passkeys.PeekInvite(body.Code)
 	if err != nil {
 		jsonErr(w, http.StatusNotFound, "this invite is unknown, used or expired: ask a guardian for a new one")
 		return
@@ -273,7 +280,10 @@ func (s *Server) registerBegin(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusNotFound, "no such family member")
 		return
 	}
-	c := s.Passkeys.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeRegister, Member: m.Key, InviteID: inv.Code})
+	c, ok := s.challenge(w, passkey.Challenge{Purpose: passkey.PurposeRegister, Member: m.Key, InviteID: inv.Code})
+	if !ok {
+		return
+	}
 	var params []map[string]any
 	for _, alg := range passkey.SupportedAlgs {
 		params = append(params, map[string]any{"type": "public-key", "alg": alg})
@@ -347,8 +357,28 @@ func (s *Server) registerFinish(w http.ResponseWriter, r *http.Request) {
 	// be verified from the log alone, even after the database is gone.
 	s.Bus.Emit("", "passkey.enrolled", map[string]any{"member": m.Key, "name": m.Name, "role": m.Role, "credential_id": pk.ID,
 		"alg": key.Alg, "public_key": b64(key.PublicKey), "label": label, "invited_by": inv.By, "rp_id": s.Cfg.PasskeyRPID})
+	s.notifyPasskey(agent.NoticeAdded, m.Key)
 	tok, sess := s.Passkeys.NewSession(m.Key, pk.ID)
 	writeJSON(w, http.StatusOK, s.sessionReply(tok, sess, m))
+}
+
+// notifyPasskey tells the person and every guardian about a passkey change,
+// off the request path so a slow chat API cannot hold the response.
+func (s *Server) notifyPasskey(kind, member string) {
+	if s.Agent != nil {
+		go s.Agent.NotifyPasskey(kind, member)
+	}
+}
+
+// challenge issues a challenge, or answers 503 when too many are pending
+// (the sign-in start needs no login, so the store must be bounded).
+func (s *Server) challenge(w http.ResponseWriter, c passkey.Challenge) (passkey.Challenge, bool) {
+	c, err := s.Passkeys.NewChallenge(c)
+	if err != nil {
+		jsonErr(w, http.StatusServiceUnavailable, err.Error())
+		return c, false
+	}
+	return c, true
 }
 
 func capLabel(l string) string {
@@ -371,7 +401,10 @@ func capLabel(l string) string {
 // ---- sign-in --------------------------------------------------------------
 
 func (s *Server) loginBegin(w http.ResponseWriter, _ *http.Request) {
-	c := s.Passkeys.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeLogin})
+	c, ok := s.challenge(w, passkey.Challenge{Purpose: passkey.PurposeLogin})
+	if !ok {
+		return
+	}
 	// No allowCredentials: the browser offers whichever Kinguard passkey is on
 	// this device, so nobody types a name.
 	writeJSON(w, http.StatusOK, map[string]any{"challenge_id": c.ID, "options": map[string]any{
@@ -500,6 +533,7 @@ func (s *Server) revokePasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	n := s.Passkeys.EndCredential(id)
 	s.Bus.Emit("", "passkey.revoked", map[string]any{"member": pk.MemberKey, "credential_id": id, "by": a.ID, "sessions_ended": n})
+	s.notifyPasskey(agent.NoticeRevoked, pk.MemberKey)
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": true, "sessions_ended": n})
 }
 
@@ -524,7 +558,10 @@ func (s *Server) mayApprove(w http.ResponseWriter, a actor, actionID string) boo
 // signedBegin issues a challenge bound to one decision on one subject, so the
 // passkey signature itself says e.g. "approve act_123".
 func (s *Server) signedBegin(w http.ResponseWriter, a actor, purpose, subject string) {
-	c := s.Passkeys.NewChallenge(passkey.Challenge{Purpose: purpose, ActionID: subject, Member: a.Member.Key})
+	c, ok := s.challenge(w, passkey.Challenge{Purpose: purpose, ActionID: subject, Member: a.Member.Key})
+	if !ok {
+		return
+	}
 	var allow []map[string]any
 	if ks, err := s.Store.ListPasskeys(a.Member.Key, false); err == nil {
 		for _, k := range ks {
@@ -635,6 +672,15 @@ func (s *Server) signedUndo(a actor, id string) bool {
 // verifyApprovals is `kgctl verify-approvals` for the dashboard: the chain
 // is checked first, then every signed decision is re-verified from the log.
 func (s *Server) verifyApprovals(w http.ResponseWriter, _ *http.Request) {
+	// Re-reading the whole log is heavy and any view-token holder can call
+	// this, so the answer is reused until the log grows.
+	head := s.Bus.Head()
+	s.verifyMu.Lock()
+	defer s.verifyMu.Unlock()
+	if c := s.verifyCache; c.out != nil && c.seq == head.Seq && c.hash == head.Hash {
+		writeJSON(w, http.StatusOK, c.out)
+		return
+	}
 	out := map[string]any{"chain_ok": true}
 	pub, err := audit.LoadPublicKey(s.PubKey)
 	if err != nil {
@@ -655,5 +701,12 @@ func (s *Server) verifyApprovals(w http.ResponseWriter, _ *http.Request) {
 		checks = []passkey.ApprovalCheck{}
 	}
 	out["checks"] = checks
+	s.verifyCache = verifyResult{seq: head.Seq, hash: head.Hash, out: out}
 	writeJSON(w, http.StatusOK, out)
+}
+
+type verifyResult struct {
+	seq  int64
+	hash string
+	out  map[string]any
 }

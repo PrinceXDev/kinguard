@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/kinguard/kinguard/internal/audit"
@@ -144,6 +145,12 @@ func checkOne(g granted, subject, decision string, keys map[string]enrolled) err
 	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 {
 		return fmt.Errorf("signature is over a different action or decision")
 	}
+	// The browser writes the page's origin into the signed client data. The
+	// server checked it against its allow-list; offline we check it at least
+	// belongs to the relying party, so a lookalike site cannot pass.
+	if !OriginBelongs(c.Origin, p.RPID) {
+		return fmt.Errorf("signed on %q, which is not %s", c.Origin, p.RPID)
+	}
 	rpHash := sha256.Sum256([]byte(p.RPID))
 	if len(ad) < 37 || subtle.ConstantTimeCompare(ad[:32], rpHash[:]) != 1 {
 		return ErrRPID
@@ -159,4 +166,24 @@ func short(id string) string {
 		return id[:10] + "…"
 	}
 	return id
+}
+
+// OriginBelongs applies the WebAuthn rule: the origin's host is the RP id or
+// a subdomain of it, over https (plain http only for localhost).
+func OriginBelongs(origin, rpID string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || rpID == "" {
+		return false
+	}
+	host := u.Hostname()
+	if host != rpID && !strings.HasSuffix(host, "."+rpID) {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		return host == "localhost" || strings.HasSuffix(host, ".localhost")
+	}
+	return false
 }

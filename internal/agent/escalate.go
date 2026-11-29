@@ -150,15 +150,26 @@ func (a *Agent) deliver(m *family.Member, text, approvalFor string) (string, err
 	if asker, ok := a.notifier.(tools.ApprovalAsker); ok && approvalFor != "" {
 		signed := a.PasskeysRequired()
 		if signed {
-			text += "\n\nTo approve, open the Kinguard dashboard and tap \"Approve with passkey\""
-			if a.DashboardURL != "" {
-				text += ": " + strings.TrimRight(a.DashboardURL, "/") + "/dashboard"
-			}
-			text += ". You can reject here."
+			text += a.signedApprovalHint(m)
 		}
 		return asker.AskApproval(ctx, m, text, approvalFor, signed)
 	}
 	return a.notifier.Send(ctx, m, text)
+}
+
+// signedApprovalHint explains how this person can approve once chat buttons
+// no longer can. Someone without a passkey is told plainly that they cannot,
+// so the escalation ladder never implies an approval it cannot collect.
+func (a *Agent) signedApprovalHint(m *family.Member) string {
+	where := "the Kinguard dashboard"
+	if a.DashboardURL != "" {
+		where += " (" + strings.TrimRight(a.DashboardURL, "/") + "/dashboard)"
+	}
+	if n, err := a.st.CountPasskeys([]string{m.Key}); err == nil && n > 0 {
+		return "\n\nTo approve, open " + where + " and tap \"Approve with passkey\". You can reject here."
+	}
+	return "\n\nYou can reject here. Approving needs a Kinguard passkey, and you do not have one yet: " +
+		"ask a guardian to approve in " + where + ", or to invite you to set one up."
 }
 
 // ApproveFromTelegram accepts Approve/Reject only from the chat of a member

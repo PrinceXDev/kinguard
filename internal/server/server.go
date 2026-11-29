@@ -52,6 +52,9 @@ type Server struct {
 	Extractor string
 	Health    *health.Supervisor
 	Passkeys  *passkey.Manager
+
+	verifyMu    sync.Mutex
+	verifyCache verifyResult
 }
 
 func (s *Server) Router() http.Handler {
@@ -85,9 +88,9 @@ func (s *Server) Router() http.Handler {
 		})
 		// Passkey ceremonies. Enrolment is authorised by the one-time invite
 		// code, sign-in by the passkey itself.
-		r.Get("/passkeys/invite/{code}", s.passkeyInviteInfo)
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.AllowContentType("application/json"))
+			r.Post("/passkeys/invite/info", s.passkeyInviteInfo)
 			r.Post("/passkeys/register/begin", s.registerBegin)
 			r.Post("/passkeys/register/finish", s.registerFinish)
 			r.Post("/passkeys/login/begin", s.loginBegin)

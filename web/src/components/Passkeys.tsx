@@ -108,7 +108,13 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
                 </button>
               </div>
               {keys.length === 0 ? (
-                <p className="mt-2 text-xs text-muted">No passkey yet{m.Role === "guardian" ? ": approvals from them can't carry their name." : "."}</p>
+                // Once the token is retired, someone without a passkey can only reject,
+                // so the escalation ladder cannot collect an approval from them.
+                <p className="mt-2 text-xs" style={{ color: locked ? "var(--amber)" : "var(--muted)" }}>
+                  {locked
+                    ? `⚠ No passkey: ${m.Name} can reject a freeze from Telegram but cannot approve one. Invite them so the escalation ladder can reach someone who can.`
+                    : `No passkey yet${m.Role === "guardian" ? ": approvals from them can't carry their name." : "."}`}
+                </p>
               ) : (
                 <ul className="mt-2 space-y-1.5">
                   {keys.map((k) => (

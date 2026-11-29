@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kinguard/kinguard/internal/app"
 	"github.com/kinguard/kinguard/internal/audit"
@@ -380,5 +381,84 @@ func TestApprovalsVerifyAfterOldAuditFilesAreArchived(t *testing.T) {
 	}
 	if c, v := x.call("GET", "/api/approvals/verify", sess, nil); c != 200 || v["chain_ok"] != true {
 		t.Fatalf("verify endpoint after archiving: %d %v", c, v)
+	}
+}
+
+// outboxTo waits briefly for the async passkey notices and returns who got
+// a message containing want.
+func (x *harness) outboxTo(want string, n int) []string {
+	x.t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		b, _ := os.ReadFile(filepath.Join(x.a.Cfg.DataDir, "outbox.jsonl"))
+		var to []string
+		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			var m map[string]string
+			if json.Unmarshal([]byte(l), &m) == nil && strings.Contains(m["text"], want) {
+				to = append(to, m["to"])
+			}
+		}
+		if len(to) >= n || time.Now().After(deadline) {
+			return to
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// A passkey added "for" someone is announced to them and to every guardian,
+// so a rogue enrolment cannot sit unnoticed. The device label, which the
+// enroller chose, never appears in the message.
+func TestPasskeyChangesAreAnnounced(t *testing.T) {
+	x := newHarness(t)
+	_, ashaSess := x.enrol(sharedTok, "guardian")
+	if to := x.outboxTo("new passkey was added for Asha", 1); len(to) != 1 || to[0] != "Asha" {
+		t.Fatalf("enrol notice went to %v", to)
+	}
+	_, _ = x.enrol(ashaSess, "son")
+	to := x.outboxTo("new passkey was added for Ravi", 2)
+	if len(to) != 2 {
+		t.Fatalf("Ravi's enrolment should reach Ravi and the guardian, got %v", to)
+	}
+	b, _ := os.ReadFile(filepath.Join(x.a.Cfg.DataDir, "outbox.jsonl"))
+	if strings.Contains(string(b), "test phone") {
+		t.Fatal("the enroller-chosen label leaked into a notice")
+	}
+
+	_, list := x.call("GET", "/api/passkeys", ashaSess, nil)
+	for _, p := range list["passkeys"].([]any) {
+		if p.(map[string]any)["member_key"] == "son" {
+			x.call("POST", "/api/passkeys/"+p.(map[string]any)["id"].(string)+"/revoke", ashaSess, map[string]any{})
+		}
+	}
+	if to := x.outboxTo("belonging to Ravi was revoked", 2); len(to) != 2 {
+		t.Fatalf("revoke notice went to %v", to)
+	}
+}
+
+func TestInviteLookupTakesTheCodeInTheBody(t *testing.T) {
+	x := newHarness(t)
+	_, out := x.call("POST", "/api/passkeys/invite", sharedTok, map[string]any{"member": "guardian"})
+	code := out["code"].(string)
+	if c, info := x.call("POST", "/api/passkeys/invite/info", "", map[string]any{"code": code}); c != 200 || info["name"] != "Asha" {
+		t.Fatalf("invite info: %d %v", c, info)
+	}
+	if c, _ := x.call("GET", "/api/passkeys/invite/"+code, "", nil); c == 200 {
+		t.Fatal("the code is still accepted in a URL path")
+	}
+}
+
+// The verify result is cached, but never stale: a new approval shows up.
+func TestVerifyCacheRefreshesWhenTheLogGrows(t *testing.T) {
+	x := newHarness(t)
+	freeze := x.preparedFreeze("pk6")
+	asha, sess := x.enrol(sharedTok, "guardian")
+	if _, v := x.call("GET", "/api/approvals/verify", sess, nil); len(v["checks"].([]any)) != 0 {
+		t.Fatalf("before approval: %v", v)
+	}
+	if c, _ := x.approveWithPasskey(sess, asha, freeze); c != 200 {
+		t.Fatal("approve failed")
+	}
+	if _, v := x.call("GET", "/api/approvals/verify", sess, nil); len(v["checks"].([]any)) != 1 {
+		t.Fatalf("cache went stale after an approval: %v", v)
 	}
 }

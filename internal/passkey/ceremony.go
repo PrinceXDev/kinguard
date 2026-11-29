@@ -22,8 +22,9 @@ const (
 )
 
 var (
-	ErrUnknownChallenge = errors.New("passkey: challenge unknown, used or expired")
-	ErrUnknownInvite    = errors.New("passkey: invite unknown, used or expired")
+	ErrTooManyChallenges = errors.New("passkey: too many sign-ins in progress, try again in a minute")
+	ErrUnknownChallenge  = errors.New("passkey: challenge unknown, used or expired")
+	ErrUnknownInvite     = errors.New("passkey: invite unknown, used or expired")
 )
 
 // Challenge is a single-use WebAuthn challenge and what it may be used for.
@@ -61,6 +62,9 @@ type Manager struct {
 	InviteTTL    time.Duration
 	SessionTTL   time.Duration
 	Now          func() time.Time
+	// MaxChallenges bounds pending challenges. Starting a sign-in needs no
+	// login, so without a cap anyone could grow this map without limit.
+	MaxChallenges int
 
 	mu         sync.Mutex
 	challenges map[string]Challenge
@@ -74,9 +78,11 @@ func NewManager() *Manager {
 		InviteTTL:    15 * time.Minute,
 		SessionTTL:   12 * time.Hour,
 		Now:          time.Now,
-		challenges:   map[string]Challenge{},
-		invites:      map[string]Invite{},
-		sessions:     map[string]Session{},
+		// A person needs one at a time; this is generous for a household.
+		MaxChallenges: 1000,
+		challenges:    map[string]Challenge{},
+		invites:       map[string]Invite{},
+		sessions:      map[string]Session{},
 	}
 }
 
@@ -111,11 +117,14 @@ func (m *Manager) sweep(now time.Time) {
 
 // NewChallenge issues a challenge. For an approval or an unfreeze the signed
 // bytes are bound to the action (or ledger row); otherwise they are random.
-func (m *Manager) NewChallenge(c Challenge) Challenge {
+func (m *Manager) NewChallenge(c Challenge) (Challenge, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.Now()
 	m.sweep(now)
+	if m.MaxChallenges > 0 && len(m.challenges) >= m.MaxChallenges {
+		return Challenge{}, ErrTooManyChallenges
+	}
 	c.ID = b64(random(16))
 	c.ExpiresAt = now.Add(m.ChallengeTTL)
 	if c.Purpose == PurposeApprove || c.Purpose == PurposeUnfreeze {
@@ -125,7 +134,7 @@ func (m *Manager) NewChallenge(c Challenge) Challenge {
 		c.Bytes = random(32)
 	}
 	m.challenges[c.ID] = c
-	return c
+	return c, nil
 }
 
 // TakeChallenge consumes a challenge. It is gone whether or not the

@@ -136,6 +136,7 @@ func (a *App) Recover() {
 		}
 		a.Bus.Emit("", "passkey.reset", map[string]any{"by": "local-reset", "revoked": len(ks), "credential_ids": ids,
 			"members": members, "why": "kgctl passkeys reset was run while the daemon was stopped"})
+		go a.Agent.NotifyPasskey(agent.NoticeReset, "")
 	}
 	if len(ids) > 0 || len(stuck) > 0 {
 		a.Bus.Emit("", "daemon.recovered", map[string]any{"interrupted_runs": len(ids), "failed_commits": len(stuck)})

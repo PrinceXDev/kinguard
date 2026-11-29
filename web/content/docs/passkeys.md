@@ -41,10 +41,13 @@ Code: `internal/passkey` (WebAuthn checks, standard library only), `internal/ser
 - **Approving needs a fresh tap.** Being signed in is not enough for the one irreversible action. The browser signs a challenge built from the action id, so a signature for one freeze cannot approve another.
 - **So does unfreezing.** Undoing a card freeze switches the card back on, which is exactly what a scammer wants. It needs a fresh tap bound to that ledger row (`POST /api/ledger/{id}/undo/begin`), and the signature goes into `ledger.undone`.
 - **Telegram can reject, not approve.** A chat button cannot carry a passkey signature. Once a guardian has a passkey, approval requests on Telegram show only **Reject** and point to the dashboard; a press on an old Approve button is refused and logged as `approval.refused`.
+- **The escalation ladder needs passkeys to collect approvals.** A family member asked by the ladder can approve only with their own passkey. Someone without one is told so in the request ("you do not have one yet: ask a guardian…"), and the **Who can approve** panel flags them in amber. Invite everyone on the ladder.
+- **Every new or revoked passkey is announced** to its owner and to every guardian, through the same channel as alerts: "a new passkey was added for Asha… If this was not Asha, revoke it." A passkey enrolled from a leaked invite, or by someone else "for" a relative, cannot sit unnoticed. The message is a fixed template; the device name, which the enroller chose, never appears in it. A local reset is announced too.
 - **User verification is required** on every ceremony (PIN or biometric), so a signature means the person, not just whoever holds the phone.
 - **Phishing-resistant.** The browser reports the page's origin inside the signed data; Kinguard only accepts `KG_PASSKEY_ORIGINS`.
 - **Clone detection.** A signature counter that goes backwards is refused.
-- **Sessions are memory-only** and last 12 hours. A restart signs everyone out and voids unused invites and challenges. Invites last 15 minutes and work once; the code travels in the URL fragment, which browsers never send to a server.
+- **Sessions are memory-only** and last 12 hours. A restart signs everyone out and voids unused invites and challenges. Invites last 15 minutes and work once; the code travels in the URL fragment, which browsers never send to a server, and the enrolment page posts it in a request body, never a URL.
+- **Bounded.** At most 1000 challenges can be pending at once (starting a sign-in needs no login, so this keeps memory bounded); past that the daemon answers `503` until some expire.
 
 ## Proving who approved, later
 
@@ -58,7 +61,9 @@ OK    #104    act_89330d62   approved by Asha (passkey:guardian), passkey signat
 
 It needs neither the daemon nor the database. It first checks the signed hash chain, then for each `approval.granted` (and each `ledger.undone` that unfroze a card) it takes the public key from the matching `passkey.enrolled` event, recomputes the challenge from the action id, the decision and the logged nonce, and checks the signature. Edit the action id in the log and the check fails. Approvals made with the shared token or Telegram are listed as having no per-person signature. When the audit log rotates, each new file restates every passkey public key in a signed `passkey.keys` entry, so archiving old files never strands an approval.
 
-On the dashboard, a signed approval carries a **✓ SIGNED BY ASHA** badge, and **Who can approve → Verify signatures** runs the same check (`GET /api/approvals/verify`).
+It also checks the page origin the browser wrote into the signed data: it must be the relying party or a subdomain of it, over HTTPS (plain HTTP only on `localhost`), so a signature made on a lookalike site fails.
+
+On the dashboard, a signed approval carries a **✓ SIGNED BY ASHA** badge, and **Who can approve → Verify signatures** runs the same check (`GET /api/approvals/verify`). The result is cached until the log grows, so the button is cheap to press.
 
 ## Setting up
 
