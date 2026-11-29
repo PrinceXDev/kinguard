@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -333,5 +334,51 @@ func TestUnfreezeNeedsAFreshPasskeyTap(t *testing.T) {
 	checks := passkey.CheckApprovals(entries)
 	if len(checks) != 2 || !checks[0].OK || !checks[1].OK || checks[1].Decision != "unfreeze" || checks[1].Name != "Asha" {
 		t.Fatalf("offline re-check: %+v", checks)
+	}
+}
+
+// Older audit files may be archived away. Each new file restates the passkey
+// public keys, so an approval in a later file still verifies from the log
+// alone after the file holding the enrolment is gone.
+func TestApprovalsVerifyAfterOldAuditFilesAreArchived(t *testing.T) {
+	t.Setenv("KG_AUDIT_MAX_LINES", "25")
+	x := newHarness(t)
+	asha, sess := x.enrol(sharedTok, "guardian")
+	freeze := x.preparedFreeze("pk5") // a whole run: enough lines to rotate past the enrolment
+
+	logPath := x.a.Bus.AuditPath()
+	moved := 0
+	away := t.TempDir()
+	for _, f := range audit.Files(logPath) {
+		if f == logPath {
+			continue
+		}
+		if err := os.Rename(f, filepath.Join(away, filepath.Base(f))); err != nil {
+			t.Fatal(err)
+		}
+		moved++
+	}
+	if moved == 0 {
+		t.Fatal("the log never rotated; lower KG_AUDIT_MAX_LINES")
+	}
+	if c, out := x.approveWithPasskey(sess, asha, freeze); c != 200 {
+		t.Fatalf("approve: %d %v", c, out)
+	}
+
+	entries, err := audit.ReadRun(logPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Type == "passkey.enrolled" {
+			t.Fatal("test setup: the enrolment should be in an archived file")
+		}
+	}
+	checks := passkey.CheckApprovals(entries)
+	if len(checks) != 1 || !checks[0].OK || checks[0].Proof != "passkey" {
+		t.Fatalf("approval after archiving: %+v", checks)
+	}
+	if c, v := x.call("GET", "/api/approvals/verify", sess, nil); c != 200 || v["chain_ok"] != true {
+		t.Fatalf("verify endpoint after archiving: %d %v", c, v)
 	}
 }
