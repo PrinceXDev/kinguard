@@ -12,6 +12,7 @@ The agent serves a small JSON API on `KG_ADDR` (default `127.0.0.1:8080`). Code:
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/healthz` | none | liveness |
+| GET | `/api/session` | none | what the presented token unlocks |
 | GET | `/api/state` | view | agent state, family, cards, policy text |
 | GET | `/api/stream` | view | live events (SSE) |
 | GET | `/api/runs` | view | last 100 runs |
@@ -31,7 +32,7 @@ There is no reject route, no unfreeze route and no route to edit the family or p
 
 | Level | Rule |
 |---|---|
-| **view** | If `KG_VIEW_TOKEN` is empty, open. If set, the request needs the view token **or** the guardian token, as `Authorization: Bearer <token>` or `?token=<token>` (the query form exists because browser `EventSource` cannot set headers). |
+| **view** | If `KG_VIEW_TOKEN` is empty, open. If set, the request needs the view token **or** the guardian token, as `Authorization: Bearer <token>` or `?token=<token>`. The dashboard always uses the header; the query form is kept for plain `EventSource` clients, which cannot set headers. |
 | **guardian** | `Authorization: Bearer <KG_GUARDIAN_TOKEN>` header only; the query string is **not** accepted, so the token never lands in URLs or logs. Compared in constant time. Body capped at 256 KB. A request with a body must have `Content-Type: application/json`. |
 | **HMAC** | `X-KG-Signature` must be the lowercase hex HMAC-SHA256 of the raw body with `KG_SMS_WEBHOOK_SECRET`. See [Channels](/docs/channels). |
 
@@ -48,6 +49,16 @@ There is no reject route, no unfreeze route and no route to edit the family or p
 ### GET /healthz
 
 Returns the plain text `ok`.
+
+### GET /api/session
+
+Says what the `Authorization: Bearer` token on the request unlocks. Needs no token itself and never accepts `?token=`.
+
+```json
+{ "role": "viewer", "reads_open": false }
+```
+
+`role` is `guardian`, `viewer` or `anonymous` (no token, or one that matches neither). `reads_open` is `true` when `KG_VIEW_TOKEN` is empty. An empty token never matches an empty view token.
 
 ### GET /api/state
 

@@ -60,9 +60,9 @@ These are real, current weaknesses. Each one names the code that shows it.
 | **Benign-looking scams** | A message with no link, no ask and no pressure can be marked `safe`. Damage is still bounded: nothing irreversible happens without the guardian. |
 | **The family file is the root of trust** | If `config/family.json` lists a wrong number, the agent trusts it. |
 | **Shared guardian token** | One bearer token for all guardians, not per-person passkeys. Anyone holding it can kill, re-arm, approve and inject demo messages. |
-| **View token not used by the dashboard** | The dashboard does not send `KG_VIEW_TOKEN` on reads, so setting it breaks the dashboard. Without it, reads (`/api/state`, `/api/runs`, `/api/stream` and so on) are open to anything that can reach the port. Keep the API on `127.0.0.1`. |
+| **Reads are open by default** | With `KG_VIEW_TOKEN` empty, reads (`/api/state`, `/api/runs`, `/api/stream` and so on) are open to anything that can reach the port. Set it, or keep the API on `127.0.0.1`. The view token is one shared secret, like the guardian token. |
 | **Client IP is taken from headers** | The router uses chi's `RealIP` middleware, which trusts `X-Forwarded-For` / `X-Real-IP`. A client that reaches the API directly can change its rate-limit key. |
-| **Blocklist not enforced** | `block_sender` records the sender, but ingest does not consult the blocklist yet. |
+| **Quarantine is local** | A blocked sender's next message is closed on arrival, but `quarantine_message` only marks the message in Kinguard; the real mailbox is unchanged. |
 | **SMS dropped during a kill** | The webhook returns `202` while killed, then the agent refuses the message before storing it. |
 | **Audit truncation** | Removing the last lines of the log is not detected by `verify-audit`. The signing key lives on the same host. |
 | **Hostnames in tool results** | `lookup_domain` and `check_url_reputation` return the host they parsed from a message link. It is short and syntax-limited, but message-derived. |

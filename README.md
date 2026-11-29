@@ -186,7 +186,7 @@ Mock mode: $0. With Claude, each message costs one Haiku 5.5 extraction plus 2â€
 - Quiet hours use the daemon's local time zone. A digest says how many alerts were held, not what each one was; the dashboard has the details.
 - The `verified` trust level is defined but nothing produces it yet; values are `trusted` or `untrusted`.
 - The audit log catches edits, reorders and deletions anywhere, including lines cut off the end: the head is anchored into `traces/anchor.jsonl` every 50 lines and on shutdown, and `verify-audit` must still reach the newest anchor. The signing key lives on the same machine as both files, so an attacker holding the key can still re-sign both; copy a head hash from `GET /api/audit/head` somewhere else to close that too.
-- Setting `KG_VIEW_TOKEN` breaks the dashboard's reads, because the dashboard does not send it yet.
+- `KG_VIEW_TOKEN` is one shared read-only secret, not a per-person login.
 - Email sender checks (SPF/DKIM/DMARC, Reply-To, display name) can only raise suspicion; a `pass` is never believed, because headers can be forged. An email that copies a family address exactly and carries **no** authentication result is still treated as family; a real deployment needs a receiving server that adds `Authentication-Results` (Mailpit does not).
 - Household memory links only on exact numbers, sites and senders, or close wording. A scammer who changes all of them is a new campaign.
 - Brand lookalike checks match substrings, so they give false hits (for example, `firstnational` contains `irs`). The same check is what refuses a lookalike domain as a source for the web lookup, so a false hit there costs a check rather than causing a wrong answer.

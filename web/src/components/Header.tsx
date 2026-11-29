@@ -2,7 +2,7 @@
 
 import { animate } from "animejs";
 import { useEffect, useRef } from "react";
-import type { AgentInfo, State } from "@/lib/kinguard";
+import type { AgentInfo, Role, State } from "@/lib/kinguard";
 
 function Counter({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) {
   const el = useRef<HTMLSpanElement>(null);
@@ -31,7 +31,7 @@ function Counter({ value, label, color, fmt }: { value: number; label: string; c
 
 const usd = (n: number) => `$${n.toFixed(3)}`;
 
-export default function Header({ state, info, connected, onKill, onResume, onDemo, onUnlock, unlocked }: {
+export default function Header({ state, info, connected, onKill, onResume, onDemo, onUnlock, onLock, role }: {
   state: State;
   info: AgentInfo | null;
   connected: boolean;
@@ -39,7 +39,8 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
   onResume: () => void;
   onDemo: () => void;
   onUnlock: () => void;
-  unlocked: boolean;
+  onLock: () => void;
+  role: Role;
 }) {
   return (
     <header className="panel flex flex-wrap items-center gap-6 px-5 py-4">
@@ -72,9 +73,18 @@ export default function Header({ state, info, connected, onKill, onResume, onDem
       </div>
 
       <div className="flex items-center gap-2">
-        {!unlocked && (
+        {role === "viewer" && (
+          <span title="Unlocked with the view token: you can watch, not act" className="rounded-full border border-line px-3 py-1 font-mono text-[11px] tracking-widest text-muted">
+            VIEW ONLY
+          </span>
+        )}
+        {role !== "guardian" ? (
           <button onClick={onUnlock} className="rounded-lg border border-line px-3 py-2 text-sm hover:bg-white/5">
-            Unlock guardian
+            {role === "viewer" ? "Unlock guardian" : "Unlock"}
+          </button>
+        ) : (
+          <button onClick={onLock} title="Forget the token in this tab" className="rounded-lg border border-line px-3 py-2 text-sm text-muted hover:bg-white/5">
+            Lock
           </button>
         )}
         <button onClick={onDemo} disabled={state.killed} className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-40">

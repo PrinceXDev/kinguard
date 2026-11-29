@@ -59,6 +59,7 @@ func (s *Server) Router() http.Handler {
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	r.Route("/api", func(r chi.Router) {
+		r.Get("/session", s.session)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireView)
 			r.Get("/state", s.state)
@@ -132,6 +133,25 @@ func tokenFrom(r *http.Request) string {
 }
 
 func eq(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+// session tells the dashboard what a pasted token unlocks, so it can tell a
+// view token from a guardian token without trying a state-changing call.
+// Header only: it is the one route a wrong token is expected to hit, and it
+// reveals nothing beyond whether reads are open.
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	t := ""
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		t = strings.TrimPrefix(h, "Bearer ")
+	}
+	role := "anonymous"
+	switch {
+	case t != "" && eq(t, s.Cfg.GuardianToken):
+		role = "guardian"
+	case t != "" && s.Cfg.ViewToken != "" && eq(t, s.Cfg.ViewToken):
+		role = "viewer"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"role": role, "reads_open": s.Cfg.ViewToken == ""})
+}
 
 func (s *Server) requireView(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

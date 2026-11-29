@@ -1,7 +1,7 @@
 "use client";
 
 import { engine } from "animejs";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CampaignGraph from "@/components/CampaignGraph";
 import EvidenceBoard from "@/components/EvidenceBoard";
 import FlowRiver from "@/components/FlowRiver";
@@ -14,14 +14,17 @@ import ScamMemory from "@/components/ScamMemory";
 import Timeline from "@/components/Timeline";
 import XRay from "@/components/XRay";
 import { DEMO_MESSAGES } from "@/lib/demo";
-import { getToken, guardianPost, setToken, subscribeToken, useKinguard } from "@/lib/kinguard";
+import { getRole, guardianPost, lock, unlock, useKinguard, useRole } from "@/lib/kinguard";
 
 export default function Home() {
-  const { state, connected, info, replay } = useKinguard();
+  const { state, connected, info, replay, authRequired } = useKinguard();
   const [pinned, setPinned] = useState<string | undefined>();
-  const unlocked = useSyncExternalStore(subscribeToken, () => !!getToken(), () => false);
-  const [askToken, setAskToken] = useState(false);
+  const role = useRole();
+  // askToken holds why the dialog opened: a guardian action, or a locked read.
+  const [askToken, setAskToken] = useState<false | "guardian" | "any">(false);
   const [tokenInput, setTokenInput] = useState("");
+  const [tokenErr, setTokenErr] = useState("");
+  const [checking, setChecking] = useState(false);
   const [toast, setToast] = useState("");
   const demoTimers = useRef<number[]>([]);
 
@@ -30,8 +33,8 @@ export default function Home() {
   const run = selectedId ? state.runs[selectedId] : undefined;
 
   const needToken = useCallback(() => {
-    if (getToken()) return true;
-    setAskToken(true);
+    if (getRole() === "guardian") return true;
+    setAskToken("guardian");
     return false;
   }, []);
 
@@ -95,7 +98,19 @@ export default function Home() {
   return (
     <main className="mx-auto flex max-w-[1600px] flex-col gap-4 p-4 lg:p-6">
       {state.killed && <div className="kill-vignette" />}
-      <Header state={state} info={info} connected={connected} onKill={kill} onResume={resume} onDemo={demo} onUnlock={() => setAskToken(true)} unlocked={unlocked} />
+      <Header state={state} info={info} connected={connected} onKill={kill} onResume={resume} onDemo={demo} onUnlock={() => setAskToken("any")} onLock={lock} role={role} />
+
+      {authRequired && (
+        <div className="panel flex flex-wrap items-center justify-between gap-3 border-amber-400/40 px-5 py-3">
+          <div>
+            <div className="font-mono text-sm font-bold tracking-[0.2em] text-amber-300">DASHBOARD LOCKED</div>
+            <div className="text-sm text-muted">This agent requires a view token (KG_VIEW_TOKEN) to read. Paste the view token, or the guardian token for full control.</div>
+          </div>
+          <button onClick={() => setAskToken("any")} className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white">
+            Unlock
+          </button>
+        </div>
+      )}
 
       {state.killed && (
         <div className="panel flex flex-wrap items-center justify-between gap-3 border-red-500/50 px-5 py-3">
@@ -138,15 +153,35 @@ export default function Home() {
         <div className="fixed inset-0 z-40 grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby="unlock-title">
           <form
             className="panel w-full max-w-sm p-5"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              setToken(tokenInput.trim());
-              setAskToken(false);
-              setTokenInput("");
+              const t = tokenInput.trim();
+              if (!t || checking) return;
+              setChecking(true);
+              setTokenErr("");
+              try {
+                const r = await unlock(t);
+                if (askToken === "guardian" && r !== "guardian") {
+                  setTokenErr("That is the view token. This action needs the guardian token.");
+                  return;
+                }
+                setAskToken(false);
+                setTokenInput("");
+                flash(r === "guardian" ? "Unlocked as guardian" : "Unlocked read-only");
+              } catch (err) {
+                setTokenErr((err as Error).message);
+              } finally {
+                setChecking(false);
+              }
             }}
           >
-            <h2 id="unlock-title" className="text-lg font-semibold">Guardian token</h2>
-            <p className="mt-1 text-sm text-muted">Needed for the kill switch, approvals and the demo. Printed by kinguardd at startup, or set as KG_GUARDIAN_TOKEN. Kept in this tab only.</p>
+            <h2 id="unlock-title" className="text-lg font-semibold">{askToken === "guardian" ? "Guardian token" : "Unlock dashboard"}</h2>
+            <p className="mt-1 text-sm text-muted">
+              {askToken === "guardian"
+                ? "Needed for the kill switch, approvals and the demo. "
+                : "The guardian token unlocks everything; a view token (KG_VIEW_TOKEN) only lets you watch. "}
+              The guardian token is printed by kinguardd at startup, or set as KG_GUARDIAN_TOKEN. Kept in this tab only.
+            </p>
             <input
               autoFocus
               type="password"
@@ -155,12 +190,26 @@ export default function Home() {
               onChange={(e) => setTokenInput(e.target.value)}
               className="mt-4 w-full rounded-lg border border-line bg-black/40 px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
               placeholder="paste token"
+              aria-invalid={!!tokenErr}
+              aria-describedby={tokenErr ? "unlock-error" : undefined}
             />
+            {tokenErr && (
+              <p id="unlock-error" role="alert" className="mt-2 text-sm text-red-300">
+                {tokenErr}
+              </p>
+            )}
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setAskToken(false)} className="rounded-lg px-3 py-2 text-sm text-muted hover:bg-white/5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAskToken(false);
+                  setTokenErr("");
+                }} className="rounded-lg px-3 py-2 text-sm text-muted hover:bg-white/5">
                 Cancel
               </button>
-              <button className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white">Unlock</button>
+              <button disabled={checking} className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {checking ? "Checking…" : "Unlock"}
+              </button>
             </div>
           </form>
         </div>

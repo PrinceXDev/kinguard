@@ -150,4 +150,4 @@ Dashboard on http://localhost:3000, API on http://localhost:8080, Mailpit on htt
 | Every run ends `failed` with "We couldn't check this message" | The reader call failed, usually a fake or missing API key. Set `KG_MOCK_LLM=true` or a real key. |
 | `KG_GUARDIAN_TOKEN must be at least 16 characters` | Use a longer token, or leave it empty to have one generated. |
 | `423 kill switch engaged` on Run demo | The switch is on. Click **Re-arm** or run `go run ./cmd/kgctl resume`. |
-| Dashboard stays empty after setting `KG_VIEW_TOKEN` | The dashboard does not send a view token on reads yet. Leave `KG_VIEW_TOKEN` empty for local use. |
+| **DASHBOARD LOCKED** banner | `KG_VIEW_TOKEN` is set. Click **Unlock** and paste the view token (read-only) or the guardian token. |
