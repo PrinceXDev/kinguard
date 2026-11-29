@@ -148,7 +148,7 @@ func (a *Agent) ApproveFromTelegram(actionID, decision, chatID string) error {
 		}
 		switch decision {
 		case "approve":
-			return a.Approve(actionID, "telegram:"+m.Key)
+			return a.ApproveAs(actionID, Approver{By: "telegram:" + m.Key, Name: m.Name})
 		case "reject":
 			return a.Reject(actionID, "telegram:"+m.Key)
 		}

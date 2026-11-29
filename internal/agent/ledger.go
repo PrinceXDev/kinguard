@@ -159,12 +159,16 @@ func (a *Agent) ExpireLedger() {
 }
 
 // recordCommit adds the ledger row for a freeze a guardian approved.
-func (a *Agent) recordCommit(runID, pendingID, cardID, by string) {
+func (a *Agent) recordCommit(runID, pendingID, cardID string, who Approver) {
 	if prev, err := a.st.LedgerForTarget(pendingID); err == nil {
-		_ = a.st.CloseLedger(prev.ID, "committed", by)
+		_ = a.st.CloseLedger(prev.ID, "committed", who.By)
+	}
+	evidence := "approved by " + who.By
+	if who.Name != "" {
+		evidence = "approved by " + who.Name + " (" + who.By + ")"
 	}
 	entry := store.LedgerEntry{ID: "led_" + uuid.NewString()[:8], RunID: runID, Tool: "card_freeze", Effect: "Card frozen",
-		Target: cardID, RuleID: "guardian-approval", Evidence: "approved by " + by, Undo: "Unfreeze the card"}
+		Target: cardID, RuleID: "guardian-approval", Evidence: evidence, Undo: "Unfreeze the card"}
 	if a.st.AddLedger(entry) == nil {
 		a.bus.Emit(runID, "ledger.entry", entry)
 	}

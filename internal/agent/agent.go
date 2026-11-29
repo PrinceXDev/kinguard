@@ -365,7 +365,21 @@ func askKinds(ext extract.Result) []string {
 }
 
 // Approve commits a prepared two-phase action after a guardian says yes.
+// Approver says who approved a freeze and what they proved it with. Proof is
+// written into the signed approval.granted event, so a passkey approval can
+// be re-verified later from the audit log alone (kgctl verify-approvals).
+type Approver struct {
+	By    string // actor id: "passkey:guardian", "telegram:son", "token"
+	Name  string // display name from family.json, if a person is known
+	Proof map[string]any
+}
+
 func (a *Agent) Approve(actionID, by string) error {
+	return a.ApproveAs(actionID, Approver{By: by})
+}
+
+func (a *Agent) ApproveAs(actionID string, who Approver) error {
+	by := who.By
 	if a.rc.Killed() {
 		return runctl.ErrKilled
 	}
@@ -379,7 +393,14 @@ func (a *Agent) Approve(actionID, by string) error {
 	if err := a.st.TransitionPending(actionID, "prepared", "committing", by); err != nil {
 		return err
 	}
-	a.bus.Emit(p.RunID, "approval.granted", map[string]any{"action_id": actionID, "by": by})
+	granted := map[string]any{"action_id": actionID, "by": by}
+	if who.Name != "" {
+		granted["name"] = who.Name
+	}
+	if who.Proof != nil {
+		granted["proof"] = who.Proof
+	}
+	a.bus.Emit(p.RunID, "approval.granted", granted)
 	var payload struct {
 		CardID string `json:"card_id"`
 	}
@@ -389,7 +410,7 @@ func (a *Agent) Approve(actionID, by string) error {
 		return err
 	}
 	_ = a.st.TransitionPending(actionID, "committing", "committed", by)
-	a.recordCommit(p.RunID, actionID, payload.CardID, by)
+	a.recordCommit(p.RunID, actionID, payload.CardID, who)
 	a.bus.Emit(p.RunID, "action.committed", map[string]any{"action_id": actionID, "kind": p.Kind, "card_status": "frozen"})
 	return nil
 }

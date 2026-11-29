@@ -260,16 +260,19 @@ function reducer(s: State, a: Action): State {
 
 // ---- auth ---------------------------------------------------------------------
 
-// One token per tab: either the guardian token (reads and actions) or the
-// view token (reads only). The server says which in GET /api/session.
-export type Role = "guardian" | "viewer" | "anonymous";
+// One credential per tab: a passkey session (a named person), the shared
+// guardian token, or the view token (reads only). GET /api/session says which.
+export type Role = "guardian" | "family" | "viewer" | "anonymous";
+export type Member = { key: string; name: string; relationship: string; role: string };
+export type Auth = { role: Role; member: Member | null; passkey: boolean };
 
 const TOKEN_KEY = "kg_token";
 const ROLE_KEY = "kg_role";
+const MEMBER_KEY = "kg_member";
 const LEGACY_TOKEN_KEY = "kg_guardian"; // before view tokens, only guardians pasted one
 
 // Fallback when sessionStorage throws (some private modes).
-const memory: { token: string; role: Role } = { token: "", role: "anonymous" };
+const memory: { token: string; role: Role; member: string } = { token: "", role: "anonymous", member: "" };
 
 function read(key: string): string | null {
   try {
@@ -294,16 +297,38 @@ export function getToken(): string {
 
 export function getRole(): Role {
   const r = read(ROLE_KEY) ?? memory.role;
-  if (r === "guardian" || r === "viewer") return r;
+  if (r === "guardian" || r === "viewer" || r === "family") return r;
   // A legacy tab had only ever been given a guardian token.
   return read(LEGACY_TOKEN_KEY) ? "guardian" : "anonymous";
 }
 
-function store(token: string, role: Role) {
+// Cached so useSyncExternalStore sees a stable object between changes.
+let authCache: { raw: string; auth: Auth } = { raw: "", auth: { role: "anonymous", member: null, passkey: false } };
+
+export function getAuth(): Auth {
+  const raw = getRole() + "|" + (read(MEMBER_KEY) ?? memory.member);
+  if (raw !== authCache.raw) {
+    let member: Member | null = null;
+    try {
+      member = JSON.parse(raw.slice(raw.indexOf("|") + 1) || "null");
+    } catch {
+      member = null;
+    }
+    authCache = { raw, auth: { role: getRole(), member, passkey: !!member } };
+  }
+  return authCache.auth;
+}
+
+const anonAuth: Auth = { role: "anonymous", member: null, passkey: false };
+
+export function storeSession(token: string, role: Role, member: Member | null = null) {
+  const m = token && member ? JSON.stringify(member) : "";
   memory.token = token;
   memory.role = role;
+  memory.member = m;
   write(TOKEN_KEY, token);
   write(ROLE_KEY, token ? role : "");
+  write(MEMBER_KEY, m);
   write(LEGACY_TOKEN_KEY, "");
   window.dispatchEvent(new Event("kg-token"));
 }
@@ -313,7 +338,7 @@ export function subscribeToken(cb: () => void) {
   return () => window.removeEventListener("kg-token", cb);
 }
 
-export type Session = { role: Role; reads_open: boolean };
+export type Session = { role: Role; reads_open: boolean; auth?: "passkey" | "token"; member?: Member; token_locked: boolean };
 
 export async function fetchSession(token = getToken()): Promise<Session> {
   const res = await fetch(API + "/api/session", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
@@ -323,27 +348,45 @@ export async function fetchSession(token = getToken()): Promise<Session> {
 
 // unlock checks a pasted token with the server before keeping it, so a typo
 // fails here rather than as a wall of 401s.
-export async function unlock(token: string): Promise<Role> {
+export async function unlock(token: string): Promise<Session> {
   const s = await fetchSession(token);
   if (s.role === "anonymous") throw new Error("That token was not recognised.");
-  store(token, s.role);
-  return s.role;
+  storeSession(token, s.role, s.member ?? null);
+  return s;
 }
 
 export function lock() {
-  store("", "anonymous");
+  const t = getToken();
+  if (t.startsWith("kgp_")) {
+    // Sign the passkey session out on the server too, not just in this tab.
+    fetch(API + "/api/passkeys/logout", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: "{}" }).catch(() => {});
+  }
+  storeSession("", "anonymous");
 }
 
-// Re-checks the kept token, e.g. after the daemon restarted with new tokens.
+// Re-checks the kept token, e.g. after the daemon restarted (which signs
+// every passkey session out) or was given new tokens.
 export async function refreshRole() {
   const t = getToken();
   if (!t) return;
   try {
     const s = await fetchSession(t);
-    if (s.role !== getRole()) store(s.role === "anonymous" ? "" : t, s.role);
+    if (s.role !== getRole() || (s.member?.key ?? "") !== (getAuth().member?.key ?? "")) storeSession(s.role === "anonymous" ? "" : t, s.role, s.member ?? null);
   } catch {
     /* daemon unreachable: keep what we have */
   }
+}
+
+// actorLabel turns an audit "by" value into words: "passkey:guardian" ->
+// "Asha (passkey)".
+export function actorLabel(by: string | undefined, family: { Key: string; Name: string }[] | undefined): string {
+  if (!by) return "";
+  const [kind, key] = by.split(":");
+  const name = family?.find((m) => m.Key === key)?.Name;
+  if (kind === "passkey") return `${name ?? key} (passkey)`;
+  if (kind === "telegram") return `${name ?? key} (Telegram)`;
+  if (by === "shared-token") return "shared guardian token";
+  return by;
 }
 
 function authHeaders(): Record<string, string> {
@@ -384,6 +427,10 @@ export function useToken(): string {
 
 export function useRole(): Role {
   return useSyncExternalStore(subscribeToken, getRole, () => "anonymous" as Role);
+}
+
+export function useAuth(): Auth {
+  return useSyncExternalStore(subscribeToken, getAuth, () => anonAuth);
 }
 
 // streamEvents reads the SSE stream with fetch instead of EventSource, because

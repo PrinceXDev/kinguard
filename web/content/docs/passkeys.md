@@ -1,0 +1,82 @@
+---
+title: Guardian passkeys
+description: Each guardian signs in and approves with their own passkey, so the log says who froze a card, and anyone can prove it later.
+group: Safety
+order: 2.5
+---
+
+A shared guardian token says *someone who had the token* approved a freeze. A passkey says *Asha did*, and the audit log carries her device's signature over that exact freeze.
+
+Code: `internal/passkey` (WebAuthn checks, standard library only), `internal/server/passkeys.go` (routes), `internal/store/passkeys.go` (public keys), `web/src/lib/passkey.ts` and `web/src/app/enroll` (browser side).
+
+## How it fits together
+
+```text
+ guardian (shared token, once)      family member's device             Kinguard
+ ───────────────────────────        ──────────────────────             ────────
+ kgctl passkeys invite guardian ──▶ opens /enroll#<code>
+                                    Face ID / fingerprint / PIN ─────▶ checks challenge, origin,
+                                                                       user verification; stores
+                                                                       the PUBLIC key; logs
+                                                                       passkey.enrolled (with key)
+ ── from now on the shared token can no longer approve, reject, undo or invite ──
+
+ freeze prepared ─────────────────▶ "Approve with passkey"
+                                    fresh tap, signs a challenge ────▶ challenge = SHA-256(action id,
+                                    bound to THIS action                "approve", nonce); verifies;
+                                                                       logs approval.granted with
+                                                                       name + full signature
+```
+
+## The rules
+
+| Who | Can do |
+|---|---|
+| Guardian passkey (`role: guardian` in `family.json`) | Approve and reject freezes, undo, forget, purge, re-arm, invite, revoke |
+| Family passkey (`role: family`) | Approve or reject only a freeze the escalation ladder actually sent them; pull the kill switch; revoke their own passkey |
+| Shared token, before any guardian has a passkey | Everything, as before: this is how the first guardian is invited |
+| Shared token, after | **Kill switch only** (plus the demo trigger). Stopping the agent must never wait on a login |
+| View token | Watch |
+
+- **Approving needs a fresh tap.** Being signed in is not enough for the one irreversible action. The browser signs a challenge built from the action id, so a signature for one freeze cannot approve another.
+- **User verification is required** on every ceremony (PIN or biometric), so a signature means the person, not just whoever holds the phone.
+- **Phishing-resistant.** The browser reports the page's origin inside the signed data; Kinguard only accepts `KG_PASSKEY_ORIGINS`.
+- **Clone detection.** A signature counter that goes backwards is refused.
+- **Sessions are memory-only** and last 12 hours. A restart signs everyone out and voids unused invites and challenges. Invites last 15 minutes and work once; the code travels in the URL fragment, which browsers never send to a server.
+
+## Proving who approved, later
+
+```bash
+kgctl verify-approvals
+```
+
+```text
+OK    #104    act_89330d62   approved by Asha (passkey:guardian), passkey signature over this freeze verified
+```
+
+It needs neither the daemon nor the database. It first checks the signed hash chain, then for each `approval.granted` it takes the public key from the matching `passkey.enrolled` event, recomputes the challenge from the action id and logged nonce, and checks the signature. Edit the action id in the log and the check fails. Approvals made with the shared token or Telegram are listed as having no per-person signature.
+
+## Setting up
+
+```powershell
+kgctl passkeys invite guardian      # prints a one-time link; open it on the guardian's device
+kgctl passkeys                      # who holds a passkey
+kgctl passkeys revoke <id>          # lost device: revoked and signed out at once
+```
+
+The dashboard's **Who can approve** panel does the same, and its unlock dialog has **Sign in with passkey** (no name to type).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `KG_PASSKEY_RP_ID` | host of `KG_WEB_ORIGIN` | The relying party. Passkeys are tied to it, so keep it stable |
+| `KG_PASSKEY_ORIGINS` | `KG_WEB_ORIGIN` | Comma-separated exact origins allowed to answer a ceremony |
+
+Passkeys work on `http://localhost`; anywhere else the dashboard needs HTTPS.
+
+## Recovery
+
+If every guardian loses their passkey, stop `kinguardd` and run `kgctl passkeys reset --yes`. It writes the database directly, so it needs write access to the data directory, the same root of trust as the `KILL` file. No API token can do it. The shared token then works again until a guardian enrols.
+
+## Why no WebAuthn library
+
+Registration takes the public key from the browser's `getPublicKey()` (SPKI), and assertions need only the fixed 37-byte authenticator data, so there is nothing to CBOR-decode. Attestation is `none`: enrolment is already gated by a guardian's invite. Supported keys: ES256 (most passkeys), RS256 (Windows Hello), EdDSA. That keeps the change at zero new dependencies, about 300 lines of standard-library code, with tests that drive a software authenticator through every refusal path.

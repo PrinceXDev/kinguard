@@ -30,6 +30,7 @@ var migrations = []migration{
 	}},
 	{2, "messages.purged_at", func(tx *sql.Tx) error { return ensureColumn(tx, "messages", "purged_at", "TEXT") }},
 	{3, "messages.headers_enc", func(tx *sql.Tx) error { return ensureColumn(tx, "messages", "headers_enc", "TEXT") }},
+	{4, "passkeys", func(tx *sql.Tx) error { _, err := tx.Exec(passkeySchema); return err }},
 }
 
 // SchemaVersion is the newest step this build knows.

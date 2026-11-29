@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,19 +21,23 @@ import (
 )
 
 type Config struct {
-	Addr           string
-	DataDir        string
-	TracesDir      string
-	FamilyFile     string
-	DirectoryFile  string
-	MockLLM        bool
-	Gullible       bool
-	Offline        bool
-	MockLatency    time.Duration
-	MailpitURL     string
-	GuardianToken  string
-	ViewToken      string
-	WebOrigin      string
+	Addr          string
+	DataDir       string
+	TracesDir     string
+	FamilyFile    string
+	DirectoryFile string
+	MockLLM       bool
+	Gullible      bool
+	Offline       bool
+	MockLatency   time.Duration
+	MailpitURL    string
+	GuardianToken string
+	ViewToken     string
+	WebOrigin     string
+	// Passkeys: the relying party is the dashboard's host name, and only
+	// these exact origins may answer a WebAuthn ceremony.
+	PasskeyRPID    string
+	PasskeyOrigins []string
 	SMSSecret      string
 	DataKey        []byte
 	TelegramToken  string
@@ -176,6 +181,18 @@ func Load() (*Config, error) {
 		KeenableKey: os.Getenv("KEENABLE_API_KEY"),
 		AktaKey:     os.Getenv("AKTA_API_KEY"),
 		AppName:     env("KG_APP_NAME", "Kinguard"),
+	}
+	c.PasskeyOrigins = []string{c.WebOrigin}
+	if v := strings.TrimSpace(os.Getenv("KG_PASSKEY_ORIGINS")); v != "" {
+		c.PasskeyOrigins = strings.Split(strings.ReplaceAll(v, " ", ""), ",")
+	}
+	c.PasskeyRPID = os.Getenv("KG_PASSKEY_RP_ID")
+	if c.PasskeyRPID == "" {
+		u, err := url.Parse(c.WebOrigin)
+		if err != nil || u.Hostname() == "" {
+			return nil, fmt.Errorf("KG_WEB_ORIGIN %q is not a URL; set KG_PASSKEY_RP_ID", c.WebOrigin)
+		}
+		c.PasskeyRPID = u.Hostname()
 	}
 	if v := strings.TrimSpace(os.Getenv("KG_RETENTION")); v != "" && v != "0" {
 		d, err := ParseAge(v)

@@ -59,7 +59,7 @@ It passes handles back as tool arguments. Literal strings it writes are tagged `
 | `block_sender` | reversible, local | `reversible-protection` | never contacts the sender; refuses family, the card's bank number and official contacts (a spoofed trusted sender is quarantined, not blocked); enforced on arrival: a blocked sender's next message is closed with no model call |
 | `alert_family` | sends a message | `alert-only-trusted-family` | recipient trust must be `trusted`; tool re-checks membership; the planner picks a `level` and the text comes from a Go template (`internal/tools/templates.go`), never from the planner |
 | `verify_with_relative` | asks a family member "Is this really you?" | `verify-only-trusted-relative` | recipient must be a `$family` handle; fixed question text (only configured names + an allowlisted relationship word); once per message; answer via Telegram button (from that member's chat only), dashboard, or `kgctl answer`; expires after 30 min. NO → quarantine + block + verdict `scam`; YES → message released, verdict `safe` |
-| `prepare_card_freeze` | phase 1 of 2 | `freeze-only-trusted-card` | commit only via guardian `POST /api/actions/{id}/approve` |
+| `prepare_card_freeze` | phase 1 of 2 | `freeze-only-trusted-card` | commit only via guardian `POST /api/actions/{id}/approve`, signed with that guardian's passkey (see below) |
 | `draft_report` | writes a draft file | `read-only-investigation` | never submitted; built from run facts |
 | `submit_verdict` | ends the run | `read-only-investigation` | |
 
@@ -76,6 +76,8 @@ Every denied call carries a **counterfactual** (what would have happened without
 **Household Scam Memory:** after extraction, `internal/memory` reduces each message to indicators: scam phone numbers, link sites, sender address and domain, and a 64-bit SimHash of the wording with numbers and links masked. Real contacts (family, the card's number, the official directory) and free-mail domains are never stored. Indicators are matched against earlier runs that ended as **scam**. The planner gets one template line ("Seen before: the same phone number as 2 earlier scams…"), never values or text. The parent gets "This looks like the same scam you were sent 3 days ago." Guardians list memory with `GET /api/memory` / `kgctl memory` and drop a sign with `POST /api/memory/forget` / `kgctl forget <kind> <value>`. Undoing a quarantine forgets that whole message.
 
 **Scam Campaign Graph:** scam and suspicious runs that share a linking indicator (or wording within 14 bits) are grouped with union-find into campaigns, labelled from derived facts ("Pretends to be First National Bank, wants card details"). `GET /api/campaigns` / `kgctl campaigns`; the dashboard draws each campaign as a graph and refetches on `campaign.updated`.
+
+**Guardian passkeys:** each family member enrols their own WebAuthn passkey from a one-time invite (`kgctl passkeys invite <member>`). Approving a freeze needs a fresh tap whose challenge is bound to that action id, and `approval.granted` carries the person's name and the full signature, so `kgctl verify-approvals` can prove who approved from the audit log alone. Once any guardian has a passkey, the shared `KG_GUARDIAN_TOKEN` can no longer approve, reject, undo or invite; it keeps the kill switch. Standard-library verification, no new dependencies (`internal/passkey`). Recovery is local only: `kgctl passkeys reset --yes`.
 
 Not exposed to the model at all: committing a freeze, unblocking, sending to arbitrary recipients, opening links, any shell or file access.
 
