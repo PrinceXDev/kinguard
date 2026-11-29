@@ -38,6 +38,7 @@ type Log struct {
 	path string
 
 	// Rotation (see rotate.go). Zero limits mean "never rotate".
+	carry       func() []Carry // what each new file restates; see SetCarry
 	maxLines    int
 	maxBytes    int64
 	lines       int

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/kinguard/kinguard/internal/family"
@@ -19,6 +20,23 @@ import (
 // ApprovalTimeout and the reversible protection stays.
 
 var ErrNotAsked = errors.New("this family member was not asked to approve that action")
+
+// ErrPasskeyRequired: a chat button cannot carry a passkey signature, so once
+// a guardian has a passkey, approvals only come through the dashboard.
+var ErrPasskeyRequired = errors.New("approvals need a passkey now: approve in the dashboard")
+
+// PasskeysRequired reports whether any guardian holds a passkey. From then on
+// every approval must be signed by a person. Fails closed.
+func (a *Agent) PasskeysRequired() bool {
+	var keys []string
+	for _, m := range a.fam.Members {
+		if m.Role == "guardian" {
+			keys = append(keys, m.Key)
+		}
+	}
+	n, err := a.st.CountPasskeys(keys)
+	return err != nil || n > 0
+}
 
 // ladder is the order people are asked: guardians, then everyone else, each
 // in config order.
@@ -130,9 +148,28 @@ func (a *Agent) deliver(m *family.Member, text, approvalFor string) (string, err
 	ctx, cancel := context.WithTimeout(context.Background(), deliverTimeout)
 	defer cancel()
 	if asker, ok := a.notifier.(tools.ApprovalAsker); ok && approvalFor != "" {
-		return asker.AskApproval(ctx, m, text, approvalFor)
+		signed := a.PasskeysRequired()
+		if signed {
+			text += a.signedApprovalHint(m)
+		}
+		return asker.AskApproval(ctx, m, text, approvalFor, signed)
 	}
 	return a.notifier.Send(ctx, m, text)
+}
+
+// signedApprovalHint explains how this person can approve once chat buttons
+// no longer can. Someone without a passkey is told plainly that they cannot,
+// so the escalation ladder never implies an approval it cannot collect.
+func (a *Agent) signedApprovalHint(m *family.Member) string {
+	where := "the Kinguard dashboard"
+	if a.DashboardURL != "" {
+		where += " (" + strings.TrimRight(a.DashboardURL, "/") + "/dashboard)"
+	}
+	if n, err := a.st.CountPasskeys([]string{m.Key}); err == nil && n > 0 {
+		return "\n\nTo approve, open " + where + " and tap \"Approve with passkey\". You can reject here."
+	}
+	return "\n\nYou can reject here. Approving needs a Kinguard passkey, and you do not have one yet: " +
+		"ask a guardian to approve in " + where + ", or to invite you to set one up."
 }
 
 // ApproveFromTelegram accepts Approve/Reject only from the chat of a member
@@ -148,7 +185,14 @@ func (a *Agent) ApproveFromTelegram(actionID, decision, chatID string) error {
 		}
 		switch decision {
 		case "approve":
-			return a.Approve(actionID, "telegram:"+m.Key)
+			if a.PasskeysRequired() {
+				// An old message may still show the button; the press is refused and logged.
+				p, _ := a.st.GetPending(actionID)
+				a.bus.Emit(p.RunID, "approval.refused", map[string]any{"action_id": actionID, "by": "telegram:" + m.Key,
+					"name": m.Name, "why": "approvals need a passkey signature once a guardian has one"})
+				return ErrPasskeyRequired
+			}
+			return a.ApproveAs(actionID, Approver{By: "telegram:" + m.Key, Name: m.Name})
 		case "reject":
 			return a.Reject(actionID, "telegram:"+m.Key)
 		}

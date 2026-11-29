@@ -37,6 +37,11 @@ const usage = `kgctl - Kinguard operator CLI
   kgctl ledger               list protective actions and how to undo them
   kgctl undo <ledger_id>     take one protective action back
   kgctl reject <action_id>   turn down a prepared card freeze
+  kgctl passkeys             list who holds a guardian passkey
+  kgctl passkeys invite <member>  one-time link for a family member to enrol a passkey
+  kgctl passkeys revoke <id> revoke a lost passkey (signs its sessions out)
+  kgctl passkeys reset --yes recovery: revoke every passkey (local, needs the data directory)
+  kgctl verify-approvals     re-check every freeze approval's passkey signature from the audit log alone
   kgctl memory               list the scam signs this household remembers
   kgctl forget <kind> <value>  drop one remembered sign (e.g. kgctl forget phone 5550107777)
   kgctl campaigns            group remembered scams that share a number, site, sender or wording
@@ -123,6 +128,10 @@ func main() {
 				fmt.Println(string(bytes.TrimSpace(b)))
 			}
 		}
+	case "passkeys":
+		err = passkeys(os.Args[2:])
+	case "verify-approvals":
+		err = verifyApprovals()
 	case "memory":
 		err = printMemory()
 	case "forget":

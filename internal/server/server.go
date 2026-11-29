@@ -1,6 +1,8 @@
 // Package server exposes the dashboard API and live event stream.
-// Reads need the view token (if set); anything that changes state needs the
-// guardian token. Every mutation is audited before it returns.
+// Reads need the view token (if set) or a sign-in; anything that changes
+// state needs a guardian's passkey session (or the shared guardian token
+// until a guardian has a passkey). Every mutation is audited before it
+// returns, with the person who made it.
 package server
 
 import (
@@ -32,6 +34,7 @@ import (
 	"github.com/kinguard/kinguard/internal/family"
 	"github.com/kinguard/kinguard/internal/health"
 	"github.com/kinguard/kinguard/internal/ingest"
+	"github.com/kinguard/kinguard/internal/passkey"
 	"github.com/kinguard/kinguard/internal/policy"
 	"github.com/kinguard/kinguard/internal/runctl"
 	"github.com/kinguard/kinguard/internal/store"
@@ -48,9 +51,16 @@ type Server struct {
 	Planner   string
 	Extractor string
 	Health    *health.Supervisor
+	Passkeys  *passkey.Manager
+
+	verifyMu    sync.Mutex
+	verifyCache verifyResult
 }
 
 func (s *Server) Router() http.Handler {
+	if s.Passkeys == nil {
+		s.Passkeys = passkey.NewManager()
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
 	r.Use(securityHeaders)
@@ -73,10 +83,27 @@ func (s *Server) Router() http.Handler {
 			r.Get("/memory", s.memory)
 			r.Get("/audit/verify", s.verify)
 			r.Get("/audit/head", s.auditHead)
+			r.Get("/passkeys", s.listPasskeys)
+			r.Get("/approvals/verify", s.verifyApprovals)
+		})
+		// Passkey ceremonies. Enrolment is authorised by the one-time invite
+		// code, sign-in by the passkey itself.
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.AllowContentType("application/json"))
+			r.Post("/passkeys/invite/info", s.passkeyInviteInfo)
+			r.Post("/passkeys/register/begin", s.registerBegin)
+			r.Post("/passkeys/register/finish", s.registerFinish)
+			r.Post("/passkeys/login/begin", s.loginBegin)
+			r.Post("/passkeys/login/finish", s.loginFinish)
 		})
 		r.Group(func(r chi.Router) {
-			r.Use(s.requireGuardian)
+			r.Use(s.requireActor)
 			r.Use(middleware.AllowContentType("application/json"))
+			r.Post("/passkeys/invite", s.passkeyInvite)
+			r.Post("/passkeys/logout", s.logout)
+			r.Post("/passkeys/{id}/revoke", s.revokePasskey)
+			r.Post("/actions/{id}/approve/begin", s.approveBegin)
+			r.Post("/ledger/{id}/undo/begin", s.unfreezeBegin)
 			r.Post("/kill", s.kill)
 			r.Post("/resume", s.resume)
 			r.Post("/actions/{id}/approve", s.approve)
@@ -136,45 +163,37 @@ func tokenFrom(r *http.Request) string {
 
 func eq(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
-// session tells the dashboard what a pasted token unlocks, so it can tell a
-// view token from a guardian token without trying a state-changing call.
-// Header only: it is the one route a wrong token is expected to hit, and it
-// reveals nothing beyond whether reads are open.
+// session tells the dashboard what its token unlocks: a passkey session
+// (and whose), the shared guardian token, or the view token. Header only: it
+// is the one route a wrong token is expected to hit, and it reveals nothing
+// beyond whether reads are open and whether passkeys are in use.
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
-	t := ""
-	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		t = strings.TrimPrefix(h, "Bearer ")
+	t := bearer(r)
+	out := map[string]any{"role": "anonymous", "reads_open": s.Cfg.ViewToken == "", "token_locked": s.tokenLocked()}
+	if a, ok := s.actorFor(t); ok {
+		if a.passkey() {
+			out["role"], out["auth"] = roleOf(a.Member), "passkey"
+			out["member"] = map[string]any{"key": a.Member.Key, "name": a.Member.Name, "relationship": a.Member.Relationship, "role": a.Member.Role}
+		} else {
+			out["role"], out["auth"] = "guardian", "token"
+		}
+	} else if t != "" && s.Cfg.ViewToken != "" && eq(t, s.Cfg.ViewToken) {
+		out["role"], out["auth"] = "viewer", "token"
 	}
-	role := "anonymous"
-	switch {
-	case t != "" && eq(t, s.Cfg.GuardianToken):
-		role = "guardian"
-	case t != "" && s.Cfg.ViewToken != "" && eq(t, s.Cfg.ViewToken):
-		role = "viewer"
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"role": role, "reads_open": s.Cfg.ViewToken == ""})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) requireView(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Cfg.ViewToken == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		t := tokenFrom(r)
-		if s.Cfg.ViewToken != "" && !eq(t, s.Cfg.ViewToken) && !eq(t, s.Cfg.GuardianToken) {
+		if _, ok := s.actorFor(t); !ok && !eq(t, s.Cfg.ViewToken) {
 			jsonErr(w, http.StatusUnauthorized, "view token required")
 			return
 		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (s *Server) requireGuardian(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Header only (not query) so the token never lands in logs or history.
-		h := r.Header.Get("Authorization")
-		if !strings.HasPrefix(h, "Bearer ") || !eq(strings.TrimPrefix(h, "Bearer "), s.Cfg.GuardianToken) {
-			jsonErr(w, http.StatusUnauthorized, "guardian token required")
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -391,33 +410,35 @@ func (s *Server) auditHead(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.Bus.Head())
 }
 
+// kill is open to every signed-in person and to the shared token, even after
+// passkeys retire the token for decisions: stopping the agent must never
+// wait on a login.
 func (s *Server) kill(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	n, changed := s.RC.Kill("ui")
+	n, changed := s.RC.Kill(actorFrom(r).ID)
 	writeJSON(w, http.StatusOK, map[string]any{"killed": true, "changed": changed, "inflight_cancelled": n, "took_ms": time.Since(start).Milliseconds()})
 }
 
-func (s *Server) resume(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) resume(w http.ResponseWriter, r *http.Request) {
+	a := actorFrom(r)
+	if !s.mayDecide(w, a) {
+		return
+	}
 	// Clear the file trigger too, or the watcher would re-engage the switch.
 	_ = os.Remove(filepath.Join(s.Cfg.DataDir, "KILL"))
 	if s.RC.Resume() {
-		s.Bus.Emit("", "kill.released", map[string]any{"by": "ui"})
+		s.Bus.Emit("", "kill.released", map[string]any{"by": a.ID})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"killed": false})
-}
-
-func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if err := s.Agent.Approve(id, "guardian"); err != nil {
-		jsonErr(w, actionErrCode(err), err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"committed": true})
 }
 
 // answerCheck records a guardian's answer to "Is this really you?" from the
 // dashboard, e.g. after they phoned the relative themselves.
 func (s *Server) answerCheck(w http.ResponseWriter, r *http.Request) {
+	a := actorFrom(r)
+	if !s.mayDecide(w, a) {
+		return
+	}
 	var body struct {
 		Answer string `json:"answer"`
 	}
@@ -425,7 +446,7 @@ func (s *Server) answerCheck(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "bad JSON")
 		return
 	}
-	if err := s.Agent.AnswerCheck(chi.URLParam(r, "id"), body.Answer, "guardian:ui"); err != nil {
+	if err := s.Agent.AnswerCheck(chi.URLParam(r, "id"), body.Answer, a.ID); err != nil {
 		jsonErr(w, actionErrCode(err), err.Error())
 		return
 	}
@@ -442,15 +463,35 @@ func (s *Server) ledger(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
-	if err := s.Agent.Undo(chi.URLParam(r, "id"), "guardian:ui"); err != nil {
+	a := actorFrom(r)
+	if !s.mayDecide(w, a) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	who := agent.Approver{By: a.ID, Name: a.name()}
+	if s.signedUndo(a, id) {
+		proof, ok := s.signedProof(w, r, a, passkey.PurposeUnfreeze, id)
+		if !ok {
+			return
+		}
+		who.Proof = proof
+	}
+	if err := s.Agent.UndoAs(id, who); err != nil {
 		jsonErr(w, http.StatusConflict, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"undone": true})
 }
 
+// reject turns down a freeze. A family member the ladder asked may reject
+// too: saying no is the safe direction.
 func (s *Server) reject(w http.ResponseWriter, r *http.Request) {
-	if err := s.Agent.Reject(chi.URLParam(r, "id"), "guardian:ui"); err != nil {
+	a := actorFrom(r)
+	id := chi.URLParam(r, "id")
+	if !s.mayApprove(w, a, id) {
+		return
+	}
+	if err := s.Agent.Reject(id, a.ID); err != nil {
 		jsonErr(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -476,6 +517,10 @@ func (s *Server) memory(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) forget(w http.ResponseWriter, r *http.Request) {
+	a := actorFrom(r)
+	if !s.mayDecide(w, a) {
+		return
+	}
 	var body struct {
 		Kind  string `json:"kind"`
 		Value string `json:"value"`
@@ -484,7 +529,7 @@ func (s *Server) forget(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "bad JSON")
 		return
 	}
-	if err := s.Agent.Forget(body.Kind, body.Value, "guardian:ui"); err != nil {
+	if err := s.Agent.Forget(body.Kind, body.Value, a.ID); err != nil {
 		jsonErr(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -494,6 +539,10 @@ func (s *Server) forget(w http.ResponseWriter, r *http.Request) {
 // purge clears old message content now. older_than defaults to
 // KG_RETENTION; dry_run only counts what would be cleared.
 func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
+	a := actorFrom(r)
+	if !s.mayDecide(w, a) {
+		return
+	}
 	var body struct {
 		OlderThan string `json:"older_than"`
 		DryRun    bool   `json:"dry_run"`
@@ -515,7 +564,7 @@ func (s *Server) purge(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, "older_than is required when KG_RETENTION is off")
 		return
 	}
-	res, err := s.Agent.Purge(keep, body.DryRun, "guardian:ui")
+	res, err := s.Agent.Purge(keep, body.DryRun, a.ID)
 	if err != nil {
 		code := actionErrCode(err)
 		if errors.Is(err, agent.ErrRetentionTooShort) {

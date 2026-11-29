@@ -57,6 +57,9 @@ func Build(cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Every new audit file restates the passkey public keys, so approvals stay
+	// checkable from the log alone after older files are archived away.
+	alog.SetCarry(func() []audit.Carry { return passkeyCarry(st, fam) })
 	pol, err := policy.New()
 	if err != nil {
 		return nil, err
@@ -96,6 +99,7 @@ func Build(cfg *config.Config) (*App, error) {
 	ag := agent.New(agent.Config{Extractor: ex, Planner: pl, Registry: reg, Policy: pol, Bus: bus, Runctl: rc,
 		Store: st, Family: fam, Directory: dir, ApprovalTimeout: cfg.ApprovalTimeout, AuthservID: cfg.AuthservID,
 		Notifier: notifier, EscalateAfter: cfg.EscalateAfter, DigestEvery: cfg.DigestEvery})
+	ag.DashboardURL = cfg.WebOrigin
 	return &App{Cfg: cfg, Agent: ag, Bus: bus, RC: rc, Store: st, Family: fam, Audit: alog,
 		PubKey: keyPath + ".pub", Planner: primaryPl, Extractor: primaryEx, Notifier: notifier, Health: hs}, nil
 }
@@ -120,6 +124,20 @@ func (a *App) Recover() {
 	}
 	// Anything whose window ran out while we were down is resolved now.
 	a.Agent.ExpireLedger()
+	// A local passkey reset happens while the daemon is stopped; record it now
+	// so handing decisions back to the shared token is never silent.
+	if ks, err := a.Store.TakeUnloggedResets(); err != nil {
+		slog.Error("recover passkey reset", "err", err)
+	} else if len(ks) > 0 {
+		var ids, members []string
+		for _, k := range ks {
+			ids = append(ids, k.ID)
+			members = append(members, k.MemberKey)
+		}
+		a.Bus.Emit("", "passkey.reset", map[string]any{"by": "local-reset", "revoked": len(ks), "credential_ids": ids,
+			"members": members, "why": "kgctl passkeys reset was run while the daemon was stopped"})
+		go a.Agent.NotifyPasskey(agent.NoticeReset, "")
+	}
 	if len(ids) > 0 || len(stuck) > 0 {
 		a.Bus.Emit("", "daemon.recovered", map[string]any{"interrupted_runs": len(ids), "failed_commits": len(stuck)})
 	}

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { guardianPost, type LedgerEntry } from "@/lib/kinguard";
+import { actorLabel, guardianPost, useAuth, type AgentInfo, type LedgerEntry } from "@/lib/kinguard";
+import { unfreezeCard } from "@/lib/passkey";
 
 const statusColor: Record<string, string> = { active: "var(--amber)", undone: "var(--muted)", expired: "var(--muted)", committed: "var(--green)" };
 
@@ -14,14 +15,17 @@ function until(iso: string) {
 }
 
 // Reversible Protection Ledger: every protective action, why, and one-tap undo.
-export default function Ledger({ entries, onNeedToken }: { entries: LedgerEntry[]; onNeedToken: () => boolean }) {
+export default function Ledger({ entries, onNeedToken, family }: { entries: LedgerEntry[]; onNeedToken: () => boolean; family?: AgentInfo["family"] }) {
   const [err, setErr] = useState("");
+  const auth = useAuth();
 
-  async function undo(id: string) {
+  async function undo(e: LedgerEntry) {
     if (!onNeedToken()) return;
     try {
       setErr("");
-      await guardianPost(`/api/ledger/${id}/undo`);
+      // Switching a card back on needs a fresh passkey tap, like approving.
+      if (auth.passkey && e.tool === "card_freeze") await unfreezeCard(e.id);
+      else await guardianPost(`/api/ledger/${e.id}/undo`);
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -43,11 +47,11 @@ export default function Ledger({ entries, onNeedToken }: { entries: LedgerEntry[
                 <div>
                   <div className={e.status === "active" ? "" : "text-muted line-through"}>{e.effect}</div>
                   <div className="font-mono text-[10.5px] text-muted">
-                    {e.rule_id} · {e.status === "active" ? until(e.expires_at) : `${e.status}${e.closed_by ? " by " + e.closed_by : ""}`}
+                    {e.rule_id} · {e.status === "active" ? until(e.expires_at) : `${e.status}${e.closed_by ? " by " + actorLabel(e.closed_by, family) : ""}`}
                   </div>
                 </div>
                 {e.status === "active" ? (
-                  <button onClick={() => undo(e.id)} className="shrink-0 rounded-md border border-line px-2 py-1 text-xs hover:bg-white/5" title={e.undo}>
+                  <button onClick={() => undo(e)} className="shrink-0 rounded-md border border-line px-2 py-1 text-xs hover:bg-white/5" title={e.undo}>
                     Undo
                   </button>
                 ) : (

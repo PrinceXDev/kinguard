@@ -122,6 +122,8 @@ Anchors only ever move forward, so an anchor file rewritten to claim a lower seq
 
 The log does not grow forever. When `traces/audit.jsonl` reaches `KG_AUDIT_MAX_LINES` lines or `KG_AUDIT_MAX_MB` megabytes (defaults 100000 and 64), Kinguard anchors the head, renames the file to `audit.<last seq>.jsonl` and starts a new `audit.jsonl`. The new file's first line is a signed `log.rotated` entry. It is a normal link in the chain: its `prev` is the last hash of the old file, and its data names that hash, the old file and its last sequence number.
 
+Right after `log.rotated`, the new file restates every passkey public key in a signed `passkey.keys` entry. Approvals in that file can then be re-checked by `kgctl verify-approvals` even after the file holding the original `passkey.enrolled` events is archived away.
+
 `kgctl verify-audit` and `GET /api/audit/verify` walk every file in order as one chain, and `replay` reads across them. Kinguard never deletes an old file. A guardian can move the oldest files somewhere safe; verification then starts at the first file that is left, and says so. A file taken out of the middle, or an edit to any archived file, still breaks the chain and is reported with the file name.
 
 ## Replay a run

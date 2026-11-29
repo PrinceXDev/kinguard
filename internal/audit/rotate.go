@@ -34,6 +34,22 @@ const (
 	archiveDigits = 12
 )
 
+// Carry is an entry written into every new file right after its rotation
+// marker: state that later entries need in order to be checked, and that
+// would otherwise only exist in a file a guardian may archive away.
+type Carry struct {
+	Type string
+	Data any
+}
+
+// SetCarry registers what each new file starts with after log.rotated. The
+// function runs under the log's lock, so it must not write to the log.
+func (l *Log) SetCarry(f func() []Carry) {
+	l.mu.Lock()
+	l.carry = f
+	l.mu.Unlock()
+}
+
 // SetRotation sets when the live file is closed and a new one started. Either
 // limit may be 0 to leave it off. Safe to call at any time.
 func (l *Log) SetRotation(maxLines int, maxBytes int64) {
@@ -88,6 +104,17 @@ func (l *Log) ensureOpen() error {
 			_ = f.Close()
 			l.f = nil
 			return err
+		}
+		if l.carry != nil {
+			for _, c := range l.carry() {
+				craw, err := json.Marshal(c.Data)
+				if err != nil {
+					continue
+				}
+				if _, err := l.appendLocked("", c.Type, craw, time.Now()); err != nil {
+					return err // the marker is written; the chain stays valid
+				}
+			}
 		}
 	}
 	return nil

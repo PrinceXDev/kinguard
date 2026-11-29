@@ -33,7 +33,8 @@ Open **http://localhost:3000**. The API URL comes from `NEXT_PUBLIC_KG_API` (def
 
 | Panel | What it shows |
 |---|---|
-| **Header** | Parent's name and planner model. Status pill: `● ARMED` (connected), `○ OFFLINE` (stream down) or `■ KILLED`. Counters: messages, scams stopped, flagged, calls denied, LLM cost. Buttons: **Unlock guardian**, **Run demo**, **KILL SWITCH** (or **Re-arm** while killed). |
+| **Header** | Parent's name and planner model. Status pill: `● ARMED` (connected), `○ OFFLINE` (stream down) or `■ KILLED`. Counters: messages, scams stopped, flagged, calls denied, LLM cost. A `● ASHA · PASSKEY` chip shows who is signed in. Buttons: **Unlock** (or **Sign out**), **Run demo**, **KILL SWITCH** (or **Re-arm** while killed). |
+| **Who can approve · passkeys** | Each family member, their passkeys and when each was last used; **Invite** / **Add device** makes a one-time enrolment link; **revoke** ends a lost device's sessions. The pill says whether the shared token is retired. **Verify signatures** re-checks every signed approval and unfreeze from the audit log. |
 | **Incoming · email, voicemail, SMS** | Recent runs with channel, sender or subject, and the verdict (`scam`, `suspicious`, `safe`, `killed`, or `…` while running). Click one to pin it; click again to follow the newest. |
 | **Message X-ray** | The message text with highlights from the reader: hidden instructions, numbers and links, what it asks for, pressure words. Injection highlights pulse. |
 | **Data-flow river** | Every tool call travelling from its source through the **CEDAR POLICY GATE** to its target. A denied call bursts at the gate and shows `DENIED · <rule_id>`. Shows `frozen` while killed. |
@@ -44,16 +45,19 @@ Open **http://localhost:3000**. The API URL comes from `NEXT_PUBLIC_KG_API` (def
 
 When the kill switch is engaged, a red banner says **KILL SWITCH ENGAGED**, how many prepared actions were rolled back, and who triggered it.
 
-## The guardian token
+## Signing in
 
-Reading needs no token unless `KG_VIEW_TOKEN` is set (see [View-only access](#view-only-access)). Anything that changes state needs the guardian token:
+Reading needs no token unless `KG_VIEW_TOKEN` is set (see [View-only access](#view-only-access)). Anything that changes state needs a guardian:
 
 - **Run demo** → `POST /api/demo/message`
 - **KILL SWITCH**, **Shift+K** → `POST /api/kill`
 - **Re-arm** → `POST /api/resume`
-- **Approve freeze** → `POST /api/actions/{id}/approve`
+- **Approve with passkey** → `POST /api/actions/{id}/approve/begin`, a passkey tap, then `POST /api/actions/{id}/approve`. The approved freeze then shows **✓ SIGNED BY ASHA**.
+- **Undo** on a frozen card in the ledger → the same, through `/api/ledger/{id}/undo/begin`
 
-Click **Unlock** and paste the token. It is the `KG_GUARDIAN_TOKEN` value, or the one `kinguardd` printed at startup. The dashboard checks it with `GET /api/session` before keeping it, so a typo is caught at once. The token is kept in `sessionStorage`, which means **this browser tab only**; it is gone when you close the tab, or when you click **Lock**. It is sent as an `Authorization: Bearer` header, never in a URL. If you click a guarded button without the guardian token, the token dialog opens.
+Click **Unlock**, then **Sign in with passkey**: the browser offers this device's Kinguard passkey, with no name to type. A guardian gets their passkey from a one-time link: **Invite** in the **Who can approve** panel, or `kgctl passkeys invite <member>`, opened on their own device at `/enroll`. If the passkey lives on a phone and the dashboard is on a laptop, the browser shows a QR code to approve with the phone (this needs Bluetooth on both). Sessions last 12 hours and end when the daemon restarts. See [Guardian passkeys](/docs/passkeys).
+
+Before any guardian has a passkey, you can instead paste the shared token. It is the `KG_GUARDIAN_TOKEN` value, or the one `kinguardd` printed at startup. The dashboard checks it with `GET /api/session` before keeping it, so a typo is caught at once. The token is kept in `sessionStorage`, which means **this browser tab only**; it is gone when you close the tab, or when you click **Lock**. It is sent as an `Authorization: Bearer` header, never in a URL. If you click a guarded button without the guardian token, the token dialog opens.
 
 ## View-only access
 
@@ -92,6 +96,8 @@ The dashboard sends a CSP with `connect-src` pinned to the API URL, `frame-ances
 | Symptom | Fix |
 |---|---|
 | `○ OFFLINE`, nothing loads | Open `http://localhost:3000` exactly, or set `KG_WEB_ORIGIN` to the origin you use. The API answers CORS only for that origin. |
-| A button shows `guardian token required` | Re-unlock with the correct token. A new tab needs the token again. |
+| A button shows `guardian token or passkey sign-in required` | Sign in again (sessions end after 12 hours or a daemon restart). A new tab needs signing in again. |
+| `the shared guardian token is retired…` | A guardian has a passkey now, so sign in with yours. The token still pulls the kill switch. |
+| The passkey prompt fails with a security error | Open the dashboard at exactly `KG_WEB_ORIGIN` (for example `localhost`, not `127.0.0.1`). |
 | `kill switch engaged` when clicking Run demo | The switch is on; click **Re-arm**. |
 | Approve shows `action act_... is not prepared` | It was already approved, or the kill switch rolled it back. |

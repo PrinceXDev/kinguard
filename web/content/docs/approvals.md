@@ -61,9 +61,9 @@ and emits `action.prepared` and `approval.requested`, both with `action_id` and 
 
 **Who is asked:** Before it lapses, the freeze climbs an **escalation ladder**: the guardian is asked at once, then the next family member every `KG_ESCALATE_AFTER` (default 10 min), in `family.json` order. Anyone inside their `quiet_hours` (for example `"22:00-07:00"`) is skipped, not woken; if everyone is in quiet hours, the guardian is asked anyway, once, and the message says why. On Telegram the request carries Approve/Reject buttons, accepted only from the chat of a member who was actually sent it. Each step is an `approval.escalated` or `approval.skipped_quiet` event. See [Running unattended](/docs/unattended#the-escalation-ladder).
 
-**Dashboard:** the **Waiting for guardian approval** panel shows each prepared freeze with an **Approve freeze** button. You need to have unlocked the dashboard with the guardian token.
+**Dashboard:** the **Waiting for guardian approval** panel shows each prepared freeze. Signed in with a passkey, the button reads **Approve with passkey**: one fresh tap signs a challenge bound to that freeze, and the log records who approved. Until a guardian has a passkey, the shared guardian token can still approve. See [Guardian passkeys](/docs/passkeys).
 
-**API:**
+**API (shared token, before any guardian has a passkey):**
 
 ```powershell tab="PowerShell"
 $h = @{ Authorization = "Bearer $env:KG_GUARDIAN_TOKEN" }
@@ -83,20 +83,22 @@ curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{}' \
 {"committed":true}
 ```
 
-`GET /api/state` now lists the card with `"Status": "frozen"`. The log gains `approval.granted` (`action_id`, `by: "guardian"`) and `action.committed` (`action_id`, `kind`, `card_status: "frozen"`).
+`GET /api/state` now lists the card with `"Status": "frozen"`. The log gains `approval.granted` and `action.committed` (`action_id`, `kind`, `card_status: "frozen"`). `approval.granted` names who approved: `by` is `passkey:<member>` (with `name` and the full WebAuthn `proof`), `telegram:<member>`, or `shared-token`. The ledger row says the same, e.g. `approved by Asha (passkey:guardian)`.
 
 ### Errors
 
 | Status | Body `error` | Why |
 |---|---|---|
-| `401` | `guardian token required` | missing or wrong bearer token (the header is required; `?token=` is not accepted here) |
+| `401` | `guardian token or passkey sign-in required` | missing or wrong bearer token (the header is required; `?token=` is not accepted here) |
+| `403` | `the shared guardian token is retired…` | a guardian has a passkey, so approvals must come from one |
+| `400` | `approval needs a fresh passkey tap for this freeze` | a passkey session posted without a signature from `/approve/begin` |
 | `409` | `no such action` | unknown action id |
 | `409` | `action act_... is not prepared` | already approved, failed or rolled back |
 | `423` | `kill switch engaged` | approvals are refused while the switch is on |
 
 ## Rejecting
 
-There is **no reject endpoint** yet. A prepared action stays `prepared` until it is approved or the kill switch rolls back every prepared action. Prepared actions do not expire on their own. If you do not want a freeze, simply do not approve it.
+`POST /api/actions/{id}/reject` (or `kgctl reject <id>`) turns a freeze down, attributed to the caller. Unanswered freezes lapse on their own after `KG_APPROVAL_TIMEOUT`.
 
 ## What "frozen" means today
 

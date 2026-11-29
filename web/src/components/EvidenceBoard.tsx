@@ -2,9 +2,11 @@
 
 import { animate, stagger, svg } from "animejs";
 import { useEffect, useRef, useState } from "react";
-import { guardianPost, verdictColor, type Callback, type Pending, type Run } from "@/lib/kinguard";
+import { guardianPost, useAuth, verdictColor, type Callback, type Pending, type Run } from "@/lib/kinguard";
+import { approveFreeze } from "@/lib/passkey";
 
-export default function EvidenceBoard({ run, pending, parentName, onNeedToken }: { run?: Run; pending: Pending[]; parentName: string; onNeedToken: () => boolean }) {
+export default function EvidenceBoard({ run, pending, parentName, onNeedToken, onFlash }: { run?: Run; pending: Pending[]; parentName: string; onNeedToken: () => boolean; onFlash: (m: string) => void }) {
+  const auth = useAuth();
   const ring = useRef<SVGCircleElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const label = useRef<HTMLDivElement>(null);
@@ -27,7 +29,13 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken }:
     if (!onNeedToken()) return;
     try {
       setErr("");
-      await guardianPost(`/api/actions/${id}/approve`);
+      // With a passkey, the approval is a fresh signature over this freeze.
+      if (auth.passkey) {
+        const r = await approveFreeze(id);
+        onFlash(`Freeze approved by ${r.name}, signed with their passkey`);
+      } else {
+        await guardianPost(`/api/actions/${id}/approve`);
+      }
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -113,11 +121,17 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken }:
                 Freeze card <span className="font-mono text-xs text-muted">{p.action_id}</span>
                 <div className="font-mono text-xs" style={{ color: p.status === "committed" ? "var(--green)" : p.status === "rolled_back" ? "var(--red)" : "var(--amber)" }}>
                   {p.status.replace("_", " ")}
+                  {p.name && ` · approved by ${p.name}`}
                 </div>
+                {p.signed && (
+                  <span title="This approval carries the person's passkey signature over this exact freeze. Check it under Who can approve → Verify signatures." className="mt-1 inline-block rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] tracking-widest text-emerald-300">
+                    ✓ SIGNED BY {p.name?.toUpperCase()}
+                  </span>
+                )}
               </div>
               {p.status === "prepared" && (
                 <button onClick={() => approve(p.action_id)} className="rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-semibold text-black hover:bg-amber-300">
-                  Approve freeze
+                  {auth.passkey ? "Approve with passkey" : "Approve freeze"}
                 </button>
               )}
             </div>
