@@ -49,7 +49,6 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 | Quarantine in the mailbox | `quarantine_message` sets a status in Kinguard's database; Mailpit is unchanged. |
 | `verified` trust | Defined and ranked, but nothing produces it. |
 | Per-person guardian auth | One shared bearer token. Passkeys are not built. |
-| View token in the dashboard | The dashboard sends no token on reads, so `KG_VIEW_TOKEN` breaks it. |
 | Nonce-based web CSP | The dashboard CSP allows `'unsafe-inline'` scripts. |
 | Key management | Data key and audit signing key are local files unless you set `KG_DATA_KEY`. |
 | Retry of interrupted work | A run cut short by a restart is marked `interrupted` and left there. The message is not re-read until someone sends it again. |

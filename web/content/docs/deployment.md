@@ -107,7 +107,7 @@ The API sends `Content-Security-Policy: default-src 'none'; frame-ancestors 'non
 The stack is not ready to face the internet as is. At least:
 
 - Put it behind a TLS reverse proxy you control, and keep the API itself on `127.0.0.1`. The router trusts `X-Forwarded-For` / `X-Real-IP` for rate limiting.
-- Set `KG_VIEW_TOKEN`, knowing the dashboard does not send it yet (reads will fail until that is built).
+- Set `KG_VIEW_TOKEN` so reads are not open to anything that reaches the port, and give it to family members who should watch but not act.
 - Set `KG_DATA_KEY` from a secret store instead of the local key file, and keep the audit signing key safe.
 - Pin the Mailpit image to a version tag (the compose file uses `latest` and says to pin before release).
 

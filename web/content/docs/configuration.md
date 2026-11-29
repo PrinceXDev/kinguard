@@ -28,7 +28,7 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_OFFLINE` | false | `lookup_domain` skips the RDAP request and reports `lookup: "offline"`. |
 | `KG_MOCK_LATENCY_MS` | 0 | Pause before each mock tool call, to demo mid-run kills. Used only if 1 to 10000; other values are ignored. |
 | `KG_GUARDIAN_TOKEN` | generated | Bearer token for every state-changing route. Must be at least 16 characters. If empty, a random 48-hex-character token is generated and printed once to stderr; it is never written to disk. |
-| `KG_VIEW_TOKEN` | empty | If set, read routes need this token or the guardian token. Empty means reads are open. The dashboard does not send it yet. |
+| `KG_VIEW_TOKEN` | empty | If set, read routes need this token or the guardian token. Empty means reads are open. Paste it into the dashboard's **Unlock** dialog for a read-only view. |
 | `KG_DATA_KEY` | empty | Base64 of 32 bytes: the AES-256-GCM key for message bodies. If empty, read from or created in `<KG_DATA_DIR>/data.key` (mode `0600`). |
 | `KG_SMS_WEBHOOK_SECRET` | empty | HMAC secret for `POST /api/webhooks/sms`. Empty disables the webhook (`404`). |
 | `KG_AUTHSERV_ID` | empty | Your receiving mail server's id, as it starts its `Authentication-Results` header. Set, only that server's results are read; empty, only the topmost header is. See [Channels](/docs/channels#sender-checks). |

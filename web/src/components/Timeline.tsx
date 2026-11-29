@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { API, type KgEvent } from "@/lib/kinguard";
+import { apiGet, type KgEvent } from "@/lib/kinguard";
 
 const color = (t: string) =>
   t.startsWith("kill") ? "var(--red)" : t === "policy.decision" ? "var(--accent)" : t.startsWith("tool") ? "var(--blue)" : t === "verdict" ? "var(--green)" : t.startsWith("action") || t.startsWith("approval") ? "var(--amber)" : "var(--muted)";
@@ -37,8 +37,11 @@ export default function Timeline({ log, runId, onReplay }: { log: KgEvent[]; run
   }, [log.length]);
 
   async function verify() {
-    const r = await fetch(API + "/api/audit/verify");
-    setAudit(await r.json());
+    try {
+      setAudit(await apiGet("/api/audit/verify"));
+    } catch (e) {
+      setAudit({ ok: false, valid_lines: 0, error: (e as Error).message });
+    }
   }
 
   return (

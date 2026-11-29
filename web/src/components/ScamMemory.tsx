@@ -2,7 +2,7 @@
 
 import { animate, stagger } from "animejs";
 import { useEffect, useRef, useState } from "react";
-import { API, guardianPost, kindName, type MemoryItem, type Recall } from "@/lib/kinguard";
+import { apiGet, guardianPost, useToken, kindName, type MemoryItem, type Recall } from "@/lib/kinguard";
 
 function ago(iso: string) {
   const ms = Date.now() - new Date(iso).getTime();
@@ -18,19 +18,19 @@ function ago(iso: string) {
 // whether the selected message matches any of it.
 export default function ScamMemory({ recall, tick, onNeedToken }: { recall?: Recall; tick: number; onNeedToken: () => boolean }) {
   const [items, setItems] = useState<MemoryItem[]>([]);
+  const token = useToken();
   const [err, setErr] = useState("");
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
-    fetch(API + "/api/memory")
-      .then((r) => r.json())
+    apiGet<{ memory?: MemoryItem[] }>("/api/memory")
       .then((j) => live && setItems(j.memory ?? []))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, token]);
 
   useEffect(() => {
     if (!recall?.seen || !box.current) return;

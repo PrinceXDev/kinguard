@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
 export const API = process.env.NEXT_PUBLIC_KG_API ?? "http://127.0.0.1:8080";
 
@@ -260,22 +260,51 @@ function reducer(s: State, a: Action): State {
 
 // ---- auth ---------------------------------------------------------------------
 
-const TOKEN_KEY = "kg_guardian";
+// One token per tab: either the guardian token (reads and actions) or the
+// view token (reads only). The server says which in GET /api/session.
+export type Role = "guardian" | "viewer" | "anonymous";
 
-export function getToken(): string {
+const TOKEN_KEY = "kg_token";
+const ROLE_KEY = "kg_role";
+const LEGACY_TOKEN_KEY = "kg_guardian"; // before view tokens, only guardians pasted one
+
+// Fallback when sessionStorage throws (some private modes).
+const memory: { token: string; role: Role } = { token: "", role: "anonymous" };
+
+function read(key: string): string | null {
   try {
-    return sessionStorage.getItem(TOKEN_KEY) ?? "";
+    return sessionStorage.getItem(key);
   } catch {
-    return "";
+    return null;
   }
 }
 
-export function setToken(t: string) {
+function write(key: string, v: string) {
   try {
-    sessionStorage.setItem(TOKEN_KEY, t);
+    if (v) sessionStorage.setItem(key, v);
+    else sessionStorage.removeItem(key);
   } catch {
-    /* private mode: token lives in memory only */
+    /* private mode: kept in memory only */
   }
+}
+
+export function getToken(): string {
+  return read(TOKEN_KEY) ?? read(LEGACY_TOKEN_KEY) ?? memory.token;
+}
+
+export function getRole(): Role {
+  const r = read(ROLE_KEY) ?? memory.role;
+  if (r === "guardian" || r === "viewer") return r;
+  // A legacy tab had only ever been given a guardian token.
+  return read(LEGACY_TOKEN_KEY) ? "guardian" : "anonymous";
+}
+
+function store(token: string, role: Role) {
+  memory.token = token;
+  memory.role = role;
+  write(TOKEN_KEY, token);
+  write(ROLE_KEY, token ? role : "");
+  write(LEGACY_TOKEN_KEY, "");
   window.dispatchEvent(new Event("kg-token"));
 }
 
@@ -284,15 +313,125 @@ export function subscribeToken(cb: () => void) {
   return () => window.removeEventListener("kg-token", cb);
 }
 
+export type Session = { role: Role; reads_open: boolean };
+
+export async function fetchSession(token = getToken()): Promise<Session> {
+  const res = await fetch(API + "/api/session", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// unlock checks a pasted token with the server before keeping it, so a typo
+// fails here rather than as a wall of 401s.
+export async function unlock(token: string): Promise<Role> {
+  const s = await fetchSession(token);
+  if (s.role === "anonymous") throw new Error("That token was not recognised.");
+  store(token, s.role);
+  return s.role;
+}
+
+export function lock() {
+  store("", "anonymous");
+}
+
+// Re-checks the kept token, e.g. after the daemon restarted with new tokens.
+export async function refreshRole() {
+  const t = getToken();
+  if (!t) return;
+  try {
+    const s = await fetchSession(t);
+    if (s.role !== getRole()) store(s.role === "anonymous" ? "" : t, s.role);
+  } catch {
+    /* daemon unreachable: keep what we have */
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const t = getToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+// apiGet is every dashboard read. The token always travels in a header, never
+// in the URL, so it stays out of proxy logs and browser history.
+export async function apiGet<T = unknown>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(API + path, { headers: authHeaders(), signal });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new HttpError(res.status, json.error ?? `HTTP ${res.status}`);
+  return json as T;
+}
+
 export async function guardianPost(path: string, body: unknown = {}) {
   const res = await fetch(API + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new HttpError(res.status, json.error ?? `HTTP ${res.status}`);
   return json;
+}
+
+// useToken re-renders on unlock/lock, so reads can refetch with the new token.
+export function useToken(): string {
+  return useSyncExternalStore(subscribeToken, getToken, () => "");
+}
+
+export function useRole(): Role {
+  return useSyncExternalStore(subscribeToken, getRole, () => "anonymous" as Role);
+}
+
+// streamEvents reads the SSE stream with fetch instead of EventSource, because
+// EventSource cannot send an Authorization header. Reconnects every 2 s until
+// aborted; a 401 stops it and reports it, since retrying will not help.
+async function streamEvents(
+  signal: AbortSignal,
+  on: { open: () => void; close: () => void; event: (ev: KgEvent) => void; unauthorized: () => void },
+) {
+  while (!signal.aborted) {
+    try {
+      const res = await fetch(API + "/api/stream", { headers: { Accept: "text/event-stream", ...authHeaders() }, signal });
+      if (res.status === 401) {
+        on.close();
+        on.unauthorized();
+        return;
+      }
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      on.open();
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value.replace(/\r\n/g, "\n");
+        let cut;
+        while ((cut = buf.indexOf("\n\n")) >= 0) {
+          const frame = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          const data = frame
+            .split("\n")
+            .filter((l) => l.startsWith("data:"))
+            .map((l) => l.slice(5).replace(/^ /, ""))
+            .join("\n");
+          if (!data) continue; // comment (": ping"), retry: or id-only frame
+          try {
+            on.event(JSON.parse(data));
+          } catch {
+            /* ignore malformed frame */
+          }
+        }
+      }
+    } catch {
+      if (signal.aborted) return;
+    }
+    on.close();
+    await new Promise((r) => setTimeout(r, 2000));
+  }
 }
 
 // ---- live state hook ----------------------------------------------------------
@@ -304,34 +443,41 @@ export function useKinguard() {
   const [connected, setConnected] = useState(false);
   const [info, setInfo] = useState<AgentInfo | null>(null);
   const replayTimers = useRef<number[]>([]);
+  const token = useToken();
+  // The token a read was refused with. Keyed by token, so pasting a new one
+  // clears the locked state without resetting it inside the effect.
+  const [refusedToken, setRefusedToken] = useState<string | null>(null);
+  const authRequired = refusedToken === token;
 
   useEffect(() => {
-    fetch(API + "/api/state")
-      .then((r) => r.json())
+    refreshRole();
+  }, []);
+
+  // Re-runs when the token changes, so unlocking a locked dashboard fills it.
+  useEffect(() => {
+    const ctl = new AbortController();
+    apiGet<AgentInfo & { killed: boolean }>("/api/state", ctl.signal)
       .then((j) => {
         setInfo(j);
         dispatch({ kind: "killed", value: !!j.killed });
       })
-      .catch(() => {});
-    const es = new EventSource(API + "/api/stream");
-    es.onopen = () => setConnected(true);
-    es.onerror = () => setConnected(false);
-    es.onmessage = (m) => {
-      try {
-        dispatch({ kind: "event", ev: JSON.parse(m.data) });
-      } catch {
-        /* ignore malformed frame */
-      }
-    };
-    return () => es.close();
-  }, []);
+      .catch((e) => {
+        if (e instanceof HttpError && e.status === 401) setRefusedToken(token);
+      });
+    streamEvents(ctl.signal, {
+      open: () => setConnected(true),
+      close: () => setConnected(false),
+      event: (ev) => dispatch({ kind: "event", ev }),
+      unauthorized: () => setRefusedToken(token),
+    });
+    return () => ctl.abort();
+  }, [token]);
 
   // Replays a run from the signed audit log through the same reducer, so the
   // dashboard re-animates exactly what was recorded.
   const replay = useCallback(async (runId: string) => {
     replayTimers.current.forEach(clearTimeout);
-    const res = await fetch(`${API}/api/runs/${runId}/events`);
-    const { events } = (await res.json()) as { events: (KgEvent & { data: unknown })[] };
+    const { events } = await apiGet<{ events: (KgEvent & { data: unknown })[] }>(`/api/runs/${runId}/events`).catch(() => ({ events: [] }));
     if (!events?.length) return;
     dispatch({ kind: "reset_run", runId });
     const t0 = new Date(events[0].ts).getTime();
@@ -344,7 +490,7 @@ export function useKinguard() {
     });
   }, []);
 
-  return { state, connected, info, replay };
+  return { state, connected, info, replay, authRequired };
 }
 
 export const verdictColor: Record<string, string> = { scam: "var(--red)", suspicious: "var(--amber)", safe: "var(--green)" };

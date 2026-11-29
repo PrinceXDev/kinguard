@@ -46,14 +46,20 @@ When the kill switch is engaged, a red banner says **KILL SWITCH ENGAGED**, how 
 
 ## The guardian token
 
-Reading the stream needs no token (unless you set `KG_VIEW_TOKEN`, see below). Anything that changes state does:
+Reading needs no token unless `KG_VIEW_TOKEN` is set (see [View-only access](#view-only-access)). Anything that changes state needs the guardian token:
 
 - **Run demo** → `POST /api/demo/message`
 - **KILL SWITCH**, **Shift+K** → `POST /api/kill`
 - **Re-arm** → `POST /api/resume`
 - **Approve freeze** → `POST /api/actions/{id}/approve`
 
-Click **Unlock guardian** and paste the token. It is the `KG_GUARDIAN_TOKEN` value, or the one `kinguardd` printed at startup. The token is kept in `sessionStorage`, which means **this browser tab only**; it is gone when you close the tab. It is sent as an `Authorization: Bearer` header, never in a URL. If you click a guarded button while locked, the token dialog opens.
+Click **Unlock** and paste the token. It is the `KG_GUARDIAN_TOKEN` value, or the one `kinguardd` printed at startup. The dashboard checks it with `GET /api/session` before keeping it, so a typo is caught at once. The token is kept in `sessionStorage`, which means **this browser tab only**; it is gone when you close the tab, or when you click **Lock**. It is sent as an `Authorization: Bearer` header, never in a URL. If you click a guarded button without the guardian token, the token dialog opens.
+
+## View-only access
+
+Set `KG_VIEW_TOKEN` and every read route needs a token. Opened without one, the dashboard shows **DASHBOARD LOCKED**. Paste the view token into **Unlock** to watch: runs, the live stream, campaigns, memory, verify and replay all work, and the header shows **VIEW ONLY**. Any button that changes state asks for the guardian token instead; pasting the view token there is refused with a message. The guardian token also unlocks reads, so a guardian needs only one.
+
+Every read, including the live stream, sends the token as an `Authorization` header. The stream is read with `fetch` rather than `EventSource` for this reason, and reconnects every 2 seconds if the connection drops. A `401` stops it rather than retrying, and the page shows the locked banner.
 
 ## Shift+K
 
@@ -76,7 +82,6 @@ The **verify** button calls `GET /api/audit/verify`. You will see `✓ 507 lines
 - **Counters and lists start empty** on each page load. They are built from live events, not from history. Past runs are in `GET /api/runs` and the log.
 - **Pending approvals** shown are those whose events arrived while the page was open. To see older prepared actions, call `GET /api/pending`.
 - **The stream can drop events** for a slow browser (buffer of 256). The log keeps everything; use replay.
-- **`KG_VIEW_TOKEN` is not supported by the dashboard yet.** Its reads (`/api/state`, `/api/stream`, `/api/audit/verify`, replay) send no token, so setting a view token makes them fail with `401`. Leave it empty for local use.
 
 ## Security headers
 

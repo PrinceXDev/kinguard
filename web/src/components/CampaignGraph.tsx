@@ -2,7 +2,7 @@
 
 import { animate, stagger, svg } from "animejs";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { API, kindName, verdictColor, type Campaign, type CampaignGraph as Graph } from "@/lib/kinguard";
+import { apiGet, kindName, useToken, verdictColor, type Campaign, type CampaignGraph as Graph } from "@/lib/kinguard";
 
 const W = 620;
 const H = 270;
@@ -32,20 +32,20 @@ function layout(c: Campaign) {
 // wording are drawn as one campaign, so the family sees one attacker, not N messages.
 export default function CampaignGraph({ tick, selected, onSelect }: { tick: number; selected?: string; onSelect: (runId: string) => void }) {
   const [graph, setGraph] = useState<Graph | null>(null);
+  const token = useToken();
   // A chip choice holds only until another message is selected.
   const [chosen, setChosen] = useState<{ id: string; for?: string } | undefined>();
   const svgRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
     let live = true;
-    fetch(API + "/api/campaigns")
-      .then((r) => r.json())
-      .then((g: Graph) => live && setGraph({ campaigns: g.campaigns ?? [], singles: g.singles ?? 0 }))
+    apiGet<Graph>("/api/campaigns")
+      .then((g) => live && setGraph({ campaigns: g.campaigns ?? [], singles: g.singles ?? 0 }))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, token]);
 
   const campaigns = useMemo(() => graph?.campaigns ?? [], [graph]);
   const ofSelected = campaigns.find((c) => c.runs.some((r) => r.run_id === selected))?.id;
