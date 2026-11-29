@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+	"unicode"
 )
 
 // Tables for what happens after a run: escalating an unanswered approval,
@@ -107,11 +108,46 @@ func (s *Store) ReleaseAlert(id int64) error {
 	return err
 }
 
-// AddDigest holds one alert. channel and org are enum / directory-resolved
-// values only (never message text); org is "" when no known organisation was claimed.
+// maxHeldPerMember bounds the digest table: held alerts are driven by inbound
+// messages, so without a cap a flood could grow the database without limit.
+// Past the cap the oldest rows are dropped.
+const maxHeldPerMember = 500
+
+// Field limits for held alerts; longer values are clipped, not rejected.
+const (
+	maxDigestLevel   = 32
+	maxDigestChannel = 16
+	maxDigestOrg     = 80
+)
+
+// AddDigest holds one alert. channel and org must already be an enum value and
+// a directory-resolved name (never message text); org is "" when no known
+// organisation was claimed. Values are clipped and stripped of control
+// characters here as a second line of defence.
 func (s *Store) AddDigest(memberKey, level, runID, channel, org string) error {
-	_, err := s.db.Exec(`INSERT INTO alert_digest(member_key,level,run_id,at,channel,org) VALUES(?,?,?,?,?,?)`, memberKey, level, runID, time.Now().UnixNano(), channel, org)
+	level, channel, org = clean(level, maxDigestLevel), clean(channel, maxDigestChannel), clean(org, maxDigestOrg)
+	if _, err := s.db.Exec(`INSERT INTO alert_digest(member_key,level,run_id,at,channel,org) VALUES(?,?,?,?,?,?)`,
+		memberKey, level, runID, time.Now().UnixNano(), channel, org); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM alert_digest WHERE member_key=? AND id NOT IN
+		(SELECT id FROM alert_digest WHERE member_key=? ORDER BY id DESC LIMIT ?)`, memberKey, memberKey, maxHeldPerMember)
 	return err
+}
+
+// clean drops control characters (including newlines, which could forge extra
+// digest lines) and clips to max runes.
+func clean(v string, max int) string {
+	r := make([]rune, 0, len(v))
+	for _, c := range v {
+		if !unicode.IsControl(c) {
+			r = append(r, c)
+		}
+	}
+	if len(r) > max {
+		r = r[:max]
+	}
+	return string(r)
 }
 
 // DigestItem is one held alert.

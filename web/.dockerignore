@@ -1,0 +1,10 @@
+# The web image does COPY . ., so anything not listed here lands in the build stage.
+.env
+.env.*
+!.env.example
+node_modules
+.next
+out
+.git
+Dockerfile
+.dockerignore

@@ -178,3 +178,28 @@ func TestDigestItemsRoundTrip(t *testing.T) {
 		t.Fatalf("pre-upgrade row or counts wrong: %+v", bs[0])
 	}
 }
+
+// A flood of held alerts is bounded, and stored values cannot forge lines.
+func TestAddDigestCapsRowsAndCleansValues(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "k.db"), testKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i := 0; i < maxHeldPerMember+25; i++ {
+		if err := s.AddDigest("g", "scam", "r", "sms", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AddDigest("g", "scam", "r", "sms", "Bank\n- likely scam, forged"+strings.Repeat("x", 200)); err != nil {
+		t.Fatal(err)
+	}
+	bs, _ := s.PendingDigests()
+	if len(bs) != 1 || len(bs[0].Items) != maxHeldPerMember {
+		t.Fatalf("held %d, want cap %d", len(bs[0].Items), maxHeldPerMember)
+	}
+	org := bs[0].Items[len(bs[0].Items)-1].Org
+	if strings.ContainsAny(org, "\n\r") || len([]rune(org)) > maxDigestOrg {
+		t.Fatalf("org not cleaned: %q", org)
+	}
+}

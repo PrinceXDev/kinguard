@@ -206,7 +206,7 @@ func (t alertFamily) Run(ctx context.Context, c Call) (Result, error) {
 		if slot == 0 {
 			// Only the directory's own name is kept: the claimed org is message text.
 			org, _, _, _ := t.dir.Find(c.Facts.ClaimedOrg)
-			if err := t.st.AddDigest(m.Key, level, c.RunID, c.Facts.Channel, org); err != nil {
+			if err := t.st.AddDigest(m.Key, level, c.RunID, normalizeChannel(c.Facts.Channel), org); err != nil {
 				return Result{}, err
 			}
 			return Result{Data: map[string]any{"sent": false, "held_for_digest": true, "to": m.Name, "level": level},

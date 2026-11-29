@@ -1,0 +1,10 @@
+# Keep secrets and local state out of the build context (and so out of images).
+.env
+.env.*
+!.env.example
+data/
+bin/
+*.exe
+traces/soak*/
+.git
+web/

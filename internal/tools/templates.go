@@ -183,6 +183,14 @@ func digestLevelWords(level string) string {
 	return "other"
 }
 
+// normalizeChannel returns ch if it is a known channel enum, else "".
+func normalizeChannel(ch string) string {
+	if _, ok := channelWords[ch]; ok {
+		return ch
+	}
+	return ""
+}
+
 func channelOrMessage(ch string) string {
 	if w, ok := channelWords[ch]; ok {
 		return w
