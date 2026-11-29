@@ -27,7 +27,7 @@ func (a *Agent) Recheck(interruptedRunID string) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, fmt.Errorf("no such run %s", interruptedRunID)
 	}
-	channel, sender, subject, body, err := a.st.StoredMessage(msgID)
+	channel, sender, subject, body, hdr, err := a.st.StoredMessage(msgID)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("message for %s unreadable: %w", interruptedRunID, err)
 	}
@@ -41,6 +41,11 @@ func (a *Agent) Recheck(interruptedRunID string) (Outcome, error) {
 	}
 	a.bus.Emit(runID, "run.recheck", map[string]any{"of_run": interruptedRunID, "message_id": msgID})
 	m := extract.Message{ID: msgID, Channel: channel, From: sender, Subject: subject, Body: body}
+	if hdr != nil {
+		m.FromName, m.ReplyTo, m.AuthResults = hdr.FromName, hdr.ReplyTo, hdr.AuthResults
+	} else if channel == "email" {
+		m.HeadersLost = true
+	}
 	return a.run(m, runOpts{runID: runID, recheckOf: interruptedRunID})
 }
 

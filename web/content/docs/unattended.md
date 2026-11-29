@@ -20,7 +20,7 @@ Kinguard is meant to be left running. That is a different problem from handling 
 Each of those is its own audit event (`run.interrupted`, `action.failed`, `daemon.recovered`), so a crash leaves a **visible gap** in the trace rather than a run that looks finished.
 
 :::note Interrupted runs are re-checked, never resumed
-Interrupted runs are then **re-checked**, not resumed: a fresh run re-reads the stored message and may take any action the cut-off run had not already taken. What counts is what actually happened, not the old plan: an alert slot is reserved before an alert is sent, so a crash between sending and logging still counts as sent; a pending freeze or relative check, a quarantined message or a blocked sender all count too. A refused repeat is a policy decision with rule `no-repeat-after-restart`. Each interrupted run is re-checked at most once and a re-check is never re-checked. `KG_RECHECK=false` turns it off. Email headers are not stored, so sender checks do not run on a re-check.
+Interrupted runs are then **re-checked**, not resumed: a fresh run re-reads the stored message and may take any action the cut-off run had not already taken. What counts is what actually happened, not the old plan: an alert slot is reserved before an alert is sent, so a crash between sending and logging still counts as sent; a pending freeze or relative check, a quarantined message or a blocked sender all count too. A refused repeat is a policy decision with rule `no-repeat-after-restart`. Each interrupted run is re-checked at most once and a re-check is never re-checked. `KG_RECHECK=false` turns it off. Sender headers are stored encrypted, so a re-check runs the same sender checks; an email saved before headers were kept has none, and its re-check does not trust an exact family address.
 :::
 
 ## It degrades instead of stopping
@@ -141,7 +141,7 @@ A soak writes to its own data and traces directory under `data/soak/`, so it nev
 
 ## What this does not give you
 
-- **A re-check is not a replay.** It reaches its own verdict and skips what was already done; email headers are not stored, so it runs without the sender checks.
+- **A re-check is not a replay.** It reaches its own verdict and skips what was already done; the email's sender headers are stored encrypted, so it runs the same sender checks. An email saved before headers were kept has none, and its re-check does not treat an exact family address as family.
 - **Quiet hours use the daemon's local time zone.**
 - **Degraded means worse.** The rule-based reader misses more than Claude does. The policy still bounds the damage, but a long outage means more scams scored `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
 - **The soak is a regression test, not a field trial.** It replays known fixtures. It proves the daemon survives time, restarts and outages; it does not prove detection quality.

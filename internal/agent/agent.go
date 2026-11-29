@@ -128,7 +128,11 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 	if a.rc.Killed() {
 		return Outcome{State: "rejected"}, runctl.ErrKilled
 	}
-	fresh, err := a.st.SaveMessage(m.ID, m.Channel, m.From, m.Subject, m.Body, time.Now())
+	var hdr *store.Headers
+	if m.Channel == "email" {
+		hdr = &store.Headers{FromName: m.FromName, ReplyTo: m.ReplyTo, AuthResults: m.AuthResults}
+	}
+	fresh, err := a.st.SaveMessage(m.ID, m.Channel, m.From, m.Subject, m.Body, hdr, time.Now())
 	if err != nil {
 		return Outcome{}, err
 	}

@@ -19,7 +19,7 @@ func openTest(t *testing.T) *Store {
 
 func TestInterruptStaleRunsClosesWhatTheCrashLeftOpen(t *testing.T) {
 	s := openTest(t)
-	if _, err := s.SaveMessage("m1", "email", "a@b.c", "hi", "body", time.Now()); err != nil {
+	if _, err := s.SaveMessage("m1", "email", "a@b.c", "hi", "body", nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CreateRun("run_open", "m1"); err != nil {

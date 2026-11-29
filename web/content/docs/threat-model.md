@@ -45,7 +45,7 @@ This page lists who might attack Kinguard, what they can try, and what stops the
 | 14 | A web page in the browser calls the API | CORS answers only `KG_WEB_ORIGIN`; API sends `default-src 'none'` CSP, `DENY` framing, `nosniff`, `no-store`. | `cors`, `securityHeaders` |
 | 15 | Request flood | Token bucket: 20 requests/s per client, burst 40 (the SSE stream is exempt). | `newLimiter` |
 | 16 | Editing the record after the fact | SHA-256 chain plus ed25519 signature per line; written and fsynced before broadcast. | `internal/audit` |
-| 17 | Message bodies leaking from disk or logs | Bodies AES-256-GCM encrypted in SQLite; audit keeps only hash and length of the text; `KG_RETENTION` clears subject and body after a set time. | `internal/store`, `EmitSplit` |
+| 17 | Message bodies leaking from disk or logs | Bodies AES-256-GCM encrypted in SQLite; audit keeps only hash and length of the text; `KG_RETENTION` clears subject, body and stored headers after a set time. | `internal/store`, `EmitSplit` |
 | 18 | Leaking the Telegram bot token in errors | The send error never includes the URL. | `TelegramNotifier.Send` |
 | 19 | Container escape or privilege use | Distroless, non-root, read-only root filesystem, all capabilities dropped, `no-new-privileges`, ports bound to 127.0.0.1. | `Dockerfile`, `docker-compose.yml` |
 

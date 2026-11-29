@@ -211,7 +211,7 @@ func TestAlertBudgetHoldsTheRestForADigest(t *testing.T) {
 // again; and it happens once, however often the daemon restarts.
 func TestRecheckNeverRepeatsWhatTheCutOffRunDid(t *testing.T) {
 	a := buildEnv(t, nil)
-	if _, err := a.Store.SaveMessage("rc1", "voicemail", "+1 555 013 7788", "", jailScam, time.Now()); err != nil {
+	if _, err := a.Store.SaveMessage("rc1", "voicemail", "+1 555 013 7788", "", jailScam, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Store.CreateRun("run_cut", "rc1"); err != nil {
@@ -259,7 +259,7 @@ func TestRecheckNeverRepeatsWhatTheCutOffRunDid(t *testing.T) {
 // End to end through the boot path: interrupted runs found and re-checked.
 func TestRecheckInterruptedAfterBoot(t *testing.T) {
 	a := buildEnv(t, nil)
-	if _, err := a.Store.SaveMessage("rc2", "voicemail", "+1 555 019 4411", "", jailScam, time.Now()); err != nil {
+	if _, err := a.Store.SaveMessage("rc2", "voicemail", "+1 555 019 4411", "", jailScam, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Store.CreateRun("run_cut2", "rc2"); err != nil {

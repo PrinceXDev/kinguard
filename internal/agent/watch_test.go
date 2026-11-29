@@ -127,7 +127,7 @@ func TestUnansweredFreezeLapsesByItself(t *testing.T) {
 // A restart must leave a visible gap, not a run that looks finished.
 func TestRecoverMarksRunsInterruptedAndIsIdempotent(t *testing.T) {
 	a := buildEnv(t, nil)
-	if _, err := a.Store.SaveMessage("m9", "email", "x@y.z", "s", "b", time.Now()); err != nil {
+	if _, err := a.Store.SaveMessage("m9", "email", "x@y.z", "s", "b", nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Store.CreateRun("run_crash", "m9"); err != nil {

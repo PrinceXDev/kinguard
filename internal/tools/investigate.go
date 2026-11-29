@@ -257,6 +257,12 @@ func (t matchTrusted) Run(_ context.Context, c Call) (Result, error) {
 		return Result{Data: map[string]any{"is_family": false, "spoofed_family": true, "member": "$family." + m.Key},
 			Summary: "family address, but it failed email authentication (spoofed)"}, nil
 	}
+	// Same address but unknown authentication: without headers we cannot tell
+	// the real member from a spoof, so do not trust it.
+	if c.Sender.HeadersMissing && c.Sender.Address != "" && BlockKey(contact) == BlockKey(c.Sender.Address) {
+		return Result{Data: map[string]any{"is_family": false, "spoofed_family": true, "member": "$family." + m.Key},
+			Summary: "family address, but this email's headers were not kept, so it cannot be verified"}, nil
+	}
 	return Result{Data: map[string]any{"is_family": true, "member": "$family." + m.Key, "relationship": m.Relationship}, Summary: "family contact"}, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -74,6 +75,9 @@ func Open(path string, key []byte) (*Store, error) {
 	if err := ensureColumn(db, "messages", "purged_at", "TEXT"); err != nil {
 		return nil, fmt.Errorf("migrate messages.purged_at: %w", err)
 	}
+	if err := ensureColumn(db, "messages", "headers_enc", "TEXT"); err != nil {
+		return nil, fmt.Errorf("migrate messages.headers_enc: %w", err)
+	}
 	blk, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -104,10 +108,28 @@ func (s *Store) open(enc string) (string, error) {
 	return string(p), err
 }
 
+// Headers are the email headers the sender checks need. They are stored
+// encrypted because they hold addresses and server names.
+type Headers struct {
+	FromName    string   `json:"from_name,omitempty"`
+	ReplyTo     string   `json:"reply_to,omitempty"`
+	AuthResults []string `json:"auth_results,omitempty"`
+}
+
 // SaveMessage stores a message once; it returns false if the id was seen before.
-func (s *Store) SaveMessage(id, channel, sender, subject, body string, at time.Time) (bool, error) {
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO messages(id,channel,sender,subject,raw_enc,received_at) VALUES(?,?,?,?,?,?)`,
-		id, channel, sender, subject, s.seal(body), at.UTC().Format(time.RFC3339))
+// h is nil for SMS and voicemail. An email always passes non-nil, even when
+// empty, so "no headers arrived" differs from "stored before headers were kept".
+func (s *Store) SaveMessage(id, channel, sender, subject, body string, h *Headers, at time.Time) (bool, error) {
+	var henc any // NULL when there are no headers
+	if h != nil {
+		j, err := json.Marshal(h)
+		if err != nil {
+			return false, err
+		}
+		henc = s.seal(string(j))
+	}
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO messages(id,channel,sender,subject,raw_enc,headers_enc,received_at) VALUES(?,?,?,?,?,?,?)`,
+		id, channel, sender, subject, s.seal(body), henc, at.UTC().Format(time.RFC3339))
 	if err != nil {
 		return false, err
 	}

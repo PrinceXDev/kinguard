@@ -220,7 +220,7 @@ would clear the content of 3 message(s) older than 720h0m0s (and 12 old alert-bu
 nothing changed; run again without --dry-run to clear
 ```
 
-Clears the subject and body of messages older than `--older-than` (default `KG_RETENTION`), through the API so the clear is written to the signed audit log. Cases still open are skipped, and it is refused while the kill switch is on. Minimum `48h`. See [Data retention](/docs/configuration#data-retention).
+Clears the subject, body and stored headers of messages older than `--older-than` (default `KG_RETENTION`), through the API so the clear is written to the signed audit log. Cases still open are skipped, and it is refused while the kill switch is on. Minimum `48h`. See [Data retention](/docs/configuration#data-retention).
 
 ## Common errors
 

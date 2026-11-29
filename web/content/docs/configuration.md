@@ -51,7 +51,7 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
 | `KG_DEGRADE_AFTER` | `3` | Consecutive model failures before the rule-based reader and planner take over. |
 | `KG_DEGRADE_COOLOFF` | `1m` | How long the model path stays skipped before it is retried. |
-| `KG_RETENTION` | `0` (keep forever) | How long message content (subject and body) is kept. Days (`30d`) or a Go duration (`720h`). Minimum `48h`, because a restart re-checks messages from the last 24 hours; a shorter value stops the daemon at startup. See [Data retention](#data-retention). |
+| `KG_RETENTION` | `0` (keep forever) | How long message content (subject, body and stored headers) is kept. Days (`30d`) or a Go duration (`720h`). Minimum `48h`, because a restart re-checks messages from the last 24 hours; a shorter value stops the daemon at startup. See [Data retention](#data-retention). |
 | `KG_CHAOS_EXTRACT_FAIL_EVERY` | `0` | Chaos knob: every N messages, fail the quarantined reader 3 times in a row on purpose, which is what it takes to open the breaker. `0` is off. |
 
 Durations are Go duration strings (`45s`, `30m`, `2h`). An unparseable or negative value is ignored with a warning and the default is used, so a typo can never switch a safety timer off.
