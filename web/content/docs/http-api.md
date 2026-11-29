@@ -24,6 +24,7 @@ The agent serves a small JSON API on `KG_ADDR` (default `127.0.0.1:8080`). Code:
 | POST | `/api/resume` | guardian | re-arm |
 | POST | `/api/actions/{id}/approve` | guardian | commit a prepared action |
 | POST | `/api/demo/message` | guardian | inject a message |
+| POST | `/api/retention/purge` | guardian | clear old message content now |
 | POST | `/api/webhooks/sms` | HMAC signature | receive an SMS |
 
 There is no reject route, no unfreeze route and no route to edit the family or policy.
@@ -176,6 +177,21 @@ Response `202 {"message_id": "demo_1a2b3c4d"}`. The run happens in the backgroun
 | `400` | `channel must be email, voicemail or sms` |
 | `400` | `empty message` (both subject and body blank) |
 | `400` | `field too long` (`from` over 320 or `subject` over 998 characters) |
+| `423` | `kill switch engaged` |
+
+### POST /api/retention/purge
+
+```json
+{ "older_than": "30d", "dry_run": true }
+```
+
+Both fields are optional. `older_than` defaults to `KG_RETENTION`; days (`30d`) or a Go duration (`720h`). With `dry_run`, nothing changes and the counts say what would be cleared. Response `200 {"messages": 3, "alerts": 12, "older_than": "720h0m0s", "dry_run": true}`. What is cleared and what is kept: [Data retention](/docs/configuration#data-retention).
+
+| Status | `error` |
+|---|---|
+| `400` | `older_than is required when KG_RETENTION is off` |
+| `400` | `bad age "...": use days like 30d or a duration like 72h` |
+| `400` | `retention too short: must be at least 48h0m0s` |
 | `423` | `kill switch engaged` |
 
 ### Errors for all guardian routes

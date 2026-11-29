@@ -208,9 +208,13 @@ func (s *Store) ClaimRecheck(ofRunID, newRunID string) (bool, error) {
 // Email headers are not stored, so sender checks do not run on a re-check.
 func (s *Store) StoredMessage(id string) (channel, sender, subject, body string, err error) {
 	var enc string
-	err = s.db.QueryRow(`SELECT channel,COALESCE(sender,''),COALESCE(subject,''),raw_enc FROM messages WHERE id=?`, id).Scan(&channel, &sender, &subject, &enc)
+	var purged sql.NullString
+	err = s.db.QueryRow(`SELECT channel,COALESCE(sender,''),COALESCE(subject,''),raw_enc,purged_at FROM messages WHERE id=?`, id).Scan(&channel, &sender, &subject, &enc, &purged)
 	if err != nil {
 		return
+	}
+	if purged.Valid {
+		return channel, sender, "", "", ErrPurged // re-checking an empty message would be a false all-clear
 	}
 	body, err = s.open(enc)
 	return

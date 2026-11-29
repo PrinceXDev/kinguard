@@ -46,6 +46,7 @@ func main() {
 	a.Recover()
 	go a.RecheckInterrupted()
 	go a.Heartbeat(ctx, cfg.Heartbeat)
+	go a.Retention(ctx, cfg.Retention)
 
 	watchKillFile(ctx, cfg.DataDir, a)
 	mp := ingest.NewMailpit(cfg.MailpitURL, a.Agent, a.RC.Killed)
@@ -91,9 +92,9 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	a.Bus.Emit("", "agent.started", map[string]any{"planner": a.Planner, "extractor": a.Extractor, "mock": cfg.MockLLM,
-		"approval_timeout": cfg.ApprovalTimeout.String(), "heartbeat": cfg.Heartbeat.String()})
+		"approval_timeout": cfg.ApprovalTimeout.String(), "heartbeat": cfg.Heartbeat.String(), "retention": retentionLabel(cfg.Retention)})
 	slog.Info("kinguard running", "addr", cfg.Addr, "planner", a.Planner, "extractor", a.Extractor, "inbox", inbox,
-		"approval_timeout", cfg.ApprovalTimeout, "heartbeat", cfg.Heartbeat)
+		"approval_timeout", cfg.ApprovalTimeout, "heartbeat", cfg.Heartbeat, "retention", retentionLabel(cfg.Retention))
 
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -105,6 +106,13 @@ func main() {
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
+}
+
+func retentionLabel(d time.Duration) string {
+	if d <= 0 {
+		return "off"
+	}
+	return d.String()
 }
 
 // watchKillFile engages the kill switch when a file named KILL appears in the

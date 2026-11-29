@@ -86,7 +86,7 @@ Mailpit and the drop folder hold them until re-arm. The demo route returns `423`
 
 ### Is the message text in the audit log?
 
-No. The log stores a SHA-256 and the length of the text. Sender, subject, short argument values (up to 80 characters), tool result fields and the verdict are stored. Bodies are kept encrypted in SQLite.
+No. The log stores a SHA-256 and the length of the text. Sender, subject, short argument values (up to 80 characters), tool result fields and the verdict are stored. Bodies are kept encrypted in SQLite, forever by default; set `KG_RETENTION` to clear them after a while (see [Data retention](/docs/configuration#data-retention)).
 
 ### Can I change the policy at runtime?
 

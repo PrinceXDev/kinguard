@@ -208,6 +208,20 @@ skip 03-toll-sms.json (channel sms; use kgctl send)
 
 Sends only `email` fixtures, over SMTP to `KG_SMTP`, addressed to `meera@kinfamily.example`. A missing `from` becomes `unknown@sandbox.example`. If the body contains both `<` and `>`, it is sent as `text/html`, so hidden-text fixtures keep their HTML. This exercises the real ingest path: Kinguard picks the mail up on its next Mailpit poll.
 
+### purge
+
+```bash
+go run ./cmd/kgctl purge --older-than 30d --dry-run
+go run ./cmd/kgctl purge --older-than 30d
+```
+
+```text
+would clear the content of 3 message(s) older than 720h0m0s (and 12 old alert-budget rows)
+nothing changed; run again without --dry-run to clear
+```
+
+Clears the subject and body of messages older than `--older-than` (default `KG_RETENTION`), through the API so the clear is written to the signed audit log. Cases still open are skipped, and it is refused while the kill switch is on. Minimum `48h`. See [Data retention](/docs/configuration#data-retention).
+
 ## Common errors
 
 | Error | Fix |

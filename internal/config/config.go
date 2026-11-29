@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kinguard/kinguard/internal/store"
 )
 
 type Config struct {
@@ -59,6 +61,9 @@ type Config struct {
 	DegradeAfter          int           // consecutive model failures before falling back
 	DegradeCooloff        time.Duration // how long the model path stays skipped
 	ChaosExtractFailEvery int           // fail every Nth extraction on purpose (0 = off)
+	// Retention is how long message content (subject and body) is kept.
+	// 0 keeps it forever, which is the default so an upgrade deletes nothing.
+	Retention time.Duration
 
 	// Partner APIs. Keenable works without a key through its public endpoint,
 	// which is what lets a judge run the real web check with no signup.
@@ -166,6 +171,16 @@ func Load() (*Config, error) {
 		AktaKey:     os.Getenv("AKTA_API_KEY"),
 		AppName:     env("KG_APP_NAME", "Kinguard"),
 	}
+	if v := strings.TrimSpace(os.Getenv("KG_RETENTION")); v != "" && v != "0" {
+		d, err := ParseAge(v)
+		if err != nil {
+			return nil, fmt.Errorf("KG_RETENTION: %w", err)
+		}
+		if d < store.MinRetention {
+			return nil, fmt.Errorf("KG_RETENTION must be at least %s (or 0 to keep messages forever)", store.MinRetention)
+		}
+		c.Retention = d
+	}
 	if ms, err := strconv.Atoi(os.Getenv("KG_MOCK_LATENCY_MS")); err == nil && ms > 0 && ms <= 10000 {
 		c.MockLatency = time.Duration(ms) * time.Millisecond
 	}
@@ -190,6 +205,24 @@ func Load() (*Config, error) {
 		return nil, errors.New("KG_GUARDIAN_TOKEN must be at least 16 characters")
 	}
 	return c, nil
+}
+
+// ParseAge reads a Go duration ("72h") or a whole number of days ("30d"),
+// since retention is naturally said in days and time.ParseDuration has none.
+func ParseAge(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	if n, ok := strings.CutSuffix(v, "d"); ok {
+		days, err := strconv.Atoi(n)
+		if err != nil || days < 0 || days > 36500 {
+			return 0, fmt.Errorf("bad age %q: use days like 30d or a duration like 72h", v)
+		}
+		return time.Duration(days) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("bad age %q: use days like 30d or a duration like 72h", v)
+	}
+	return d, nil
 }
 
 // dataKey uses KG_DATA_KEY (base64, 32 bytes) or creates a local key file.

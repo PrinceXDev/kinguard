@@ -38,6 +38,7 @@ const usage = `kgctl - Kinguard operator CLI
   kgctl memory               list the scam signs this household remembers
   kgctl forget <kind> <value>  drop one remembered sign (e.g. kgctl forget phone 5550107777)
   kgctl campaigns            group remembered scams that share a number, site, sender or wording
+  kgctl purge [--older-than 30d] [--dry-run]  clear old message content (subject and body)
   kgctl send <file>...       inject fixture messages into the running agent (demo trigger)
   kgctl mail <file>...       deliver email fixtures to the Mailpit sandbox over SMTP (real ingest path)
 
@@ -133,6 +134,8 @@ func main() {
 		}
 	case "campaigns":
 		err = printCampaigns()
+	case "purge":
+		err = purge(os.Args[2:])
 	case "send":
 		err = send(os.Args[2:])
 	case "mail":
