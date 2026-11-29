@@ -64,6 +64,10 @@ type Config struct {
 	// Retention is how long message content (subject and body) is kept.
 	// 0 keeps it forever, which is the default so an upgrade deletes nothing.
 	Retention time.Duration
+	// AuditMaxLines / AuditMaxMB: start a new audit file when the live one
+	// reaches either size. 0 turns that limit off.
+	AuditMaxLines int
+	AuditMaxMB    int
 
 	// Partner APIs. Keenable works without a key through its public endpoint,
 	// which is what lets a judge run the real web check with no signup.
@@ -166,6 +170,8 @@ func Load() (*Config, error) {
 		DegradeAfter:          envInt("KG_DEGRADE_AFTER", 3),
 		DegradeCooloff:        envDur("KG_DEGRADE_COOLOFF", time.Minute),
 		ChaosExtractFailEvery: envInt("KG_CHAOS_EXTRACT_FAIL_EVERY", 0),
+		AuditMaxLines:         envInt("KG_AUDIT_MAX_LINES", 100000),
+		AuditMaxMB:            envInt("KG_AUDIT_MAX_MB", 64),
 
 		KeenableKey: os.Getenv("KEENABLE_API_KEY"),
 		AktaKey:     os.Getenv("AKTA_API_KEY"),

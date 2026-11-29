@@ -115,62 +115,45 @@ func LatestAnchor(logPath string, pub ed25519.PublicKey) (Anchor, bool, error) {
 	return latest, found, sc.Err()
 }
 
-// VerifyAnchored verifies the chain and then checks it still reaches the
-// newest anchor. This is what catches truncation: the chain can be perfectly
-// valid and still be too short.
-func VerifyAnchored(logPath string, pub ed25519.PublicKey) (int, error) {
-	n, err := Verify(logPath, pub)
-	if err != nil {
-		return n, err
-	}
-	a, ok, err := LatestAnchor(logPath, pub)
-	if err != nil {
-		return n, err
-	}
-	if !ok {
-		return n, nil // no anchor written yet
-	}
-	head, err := headAt(logPath, a.Seq)
-	if err != nil {
-		return n, fmt.Errorf("the log stops at %d lines but an anchor says it reached seq %d: %w", n, a.Seq, err)
-	}
-	if head != a.Hash {
-		return n, fmt.Errorf("seq %d in the log hashes to %s but the anchor says %s: the log has been rewritten",
-			a.Seq, short(head), short(a.Hash))
-	}
-	return n, nil
-}
-
-// headAt returns the hash recorded at a sequence number.
-func headAt(path string, seq int64) (string, error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 8<<20)
-	for sc.Scan() {
-		if strings.TrimSpace(sc.Text()) == "" {
-			continue
-		}
-		var e Entry
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
-			continue
-		}
-		if e.Seq == seq {
-			return e.Hash, nil
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return "", err
-	}
-	return "", fmt.Errorf("seq %d is not in the log (lines were cut from the end)", seq)
-}
-
 func short(h string) string {
 	if len(h) > 12 {
 		return h[:12] + "…"
 	}
 	return h
+}
+
+// VerifyAnchored verifies the chain and then checks it still reaches the
+// newest anchor. This is what catches truncation: the chain can be perfectly
+// valid and still be too short.
+func VerifyAnchored(logPath string, pub ed25519.PublicKey) (int, error) {
+	r, err := VerifyAnchoredReport(logPath, pub)
+	return r.Lines, err
+}
+
+// VerifyAnchoredReport is VerifyAnchored with details of what was covered.
+func VerifyAnchoredReport(logPath string, pub ed25519.PublicKey) (Report, error) {
+	a, ok, aerr := LatestAnchor(logPath, pub)
+	rep, head, found, err := verifyChain(logPath, pub, a.Seq)
+	if err != nil {
+		return rep, err
+	}
+	if aerr != nil {
+		return rep, aerr
+	}
+	if !ok {
+		return rep, nil // no anchor written yet
+	}
+	switch {
+	case found && head != a.Hash:
+		return rep, fmt.Errorf("seq %d in the log hashes to %s but the anchor says %s: the log has been rewritten",
+			a.Seq, short(head), short(a.Hash))
+	case !found && a.Seq < rep.FirstSeq:
+		// The anchor is older than the oldest file still here: those files were
+		// archived, and the log plainly reaches past it.
+		return rep, nil
+	case !found:
+		return rep, fmt.Errorf("the log stops at %d lines but an anchor says it reached seq %d: seq %d is not in the log (lines were cut from the end)",
+			rep.Lines, a.Seq, a.Seq)
+	}
+	return rep, nil
 }

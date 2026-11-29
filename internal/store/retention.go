@@ -1,7 +1,6 @@
 package store
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -79,7 +78,7 @@ func (s *Store) PurgedCount() (int64, error) {
 // ensureColumn adds a column to a table created by an older version.
 // table, column and decl are compile-time constants from this package, never
 // user input; ALTER TABLE cannot take them as bound parameters.
-func ensureColumn(db *sql.DB, table, column, decl string) error {
+func ensureColumn(db execer, table, column, decl string) error {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n); err != nil {
 		return err

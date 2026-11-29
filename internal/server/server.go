@@ -58,6 +58,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(newLimiter(20, 40).middleware) // 20 req/s per IP, burst 40
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	r.With(s.requireView).Get("/metrics", s.metrics)
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/session", s.session)
 		r.Group(func(r chi.Router) {
@@ -372,8 +373,8 @@ func (s *Server) verify(w http.ResponseWriter, _ *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, "no audit key")
 		return
 	}
-	n, err := audit.VerifyAnchored(s.Bus.AuditPath(), pub)
-	res := map[string]any{"valid_lines": n, "ok": err == nil}
+	rep, err := audit.VerifyAnchoredReport(s.Bus.AuditPath(), pub)
+	res := map[string]any{"valid_lines": rep.Lines, "files": rep.Files, "older_files_archived": rep.Partial, "ok": err == nil}
 	if a, found, aerr := audit.LatestAnchor(s.Bus.AuditPath(), pub); aerr == nil && found {
 		res["anchor"] = a
 	}

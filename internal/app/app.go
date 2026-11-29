@@ -52,6 +52,7 @@ func Build(cfg *config.Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	alog.SetRotation(cfg.AuditMaxLines, int64(cfg.AuditMaxMB)<<20)
 	st, err := store.Open(filepath.Join(cfg.DataDir, "kinguard.db"), cfg.DataKey)
 	if err != nil {
 		return nil, err

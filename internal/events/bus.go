@@ -24,10 +24,28 @@ type Bus struct {
 	mu   sync.RWMutex
 	subs map[chan Event]struct{}
 	now  func() time.Time
+
+	lastMu sync.Mutex
+	last   map[string]time.Time
 }
 
 func NewBus(l *audit.Log) *Bus {
-	return &Bus{log: l, subs: map[chan Event]struct{}{}, now: time.Now}
+	return &Bus{log: l, subs: map[chan Event]struct{}{}, now: time.Now, last: map[string]time.Time{}}
+}
+
+func (b *Bus) noteEmit(typ string, at time.Time) {
+	b.lastMu.Lock()
+	b.last[typ] = at
+	b.lastMu.Unlock()
+}
+
+// LastEmit is when an event of this type was last written to the audit log by
+// this process. /metrics uses it to report heartbeat age.
+func (b *Bus) LastEmit(typ string) (time.Time, bool) {
+	b.lastMu.Lock()
+	defer b.lastMu.Unlock()
+	t, ok := b.last[typ]
+	return t, ok
 }
 
 // Emit audits then broadcasts. If the audit write fails the event is not
@@ -38,6 +56,7 @@ func (b *Bus) Emit(runID, typ string, data any) Event {
 		slog.Error("audit write failed", "type", typ, "err", err)
 		return Event{}
 	}
+	b.noteEmit(typ, e.TS)
 	ev := Event{Seq: e.Seq, TS: e.TS, RunID: runID, Type: typ, Data: e.Data}
 	b.mu.RLock()
 	for ch := range b.subs {
@@ -58,6 +77,7 @@ func (b *Bus) EmitSplit(runID, typ string, live, audited any) Event {
 		slog.Error("audit write failed", "type", typ, "err", err)
 		return Event{}
 	}
+	b.noteEmit(typ, e.TS)
 	raw, _ := json.Marshal(live)
 	ev := Event{Seq: e.Seq, TS: e.TS, RunID: runID, Type: typ, Data: raw}
 	b.mu.RLock()

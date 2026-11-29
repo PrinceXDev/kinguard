@@ -28,6 +28,8 @@ const usage = `kgctl - Kinguard operator CLI
   kgctl soak [flags]         leave the agent running unattended, then write traces/soak-<date>.md
                              --minutes --rate --restart-every --fail-every --fixtures --out
   kgctl stats                autonomy counter and health of the running agent
+  kgctl watchdog [--max-age 5m] [--repeat 1h]  alert the guardian if the daemon stops answering or its heartbeat goes stale
+                             (run from cron or Task Scheduler; exits 1 when unhealthy)
   kgctl partners             check the partner APIs and prove the web lookup end to end
   kgctl check-number "<org>" <number>   is this number published on that organisation's own site?
   kgctl answer <check_id> yes|no  answer an "Is this really you?" check as the guardian
@@ -80,6 +82,8 @@ func main() {
 		err = runTraps(os.Args[2:])
 	case "soak":
 		err = runSoak(os.Args[2:])
+	case "watchdog":
+		err = watchdog(os.Args[2:])
 	case "stats":
 		err = printStats()
 	case "partners":
@@ -208,11 +212,14 @@ func verifyAudit() error {
 	if err != nil {
 		return err
 	}
-	n, err := audit.VerifyAnchored(logPath, pub)
+	rep, err := audit.VerifyAnchoredReport(logPath, pub)
 	if err != nil {
-		return fmt.Errorf("audit INVALID after %d good lines: %w", n, err)
+		return fmt.Errorf("audit INVALID after %d good lines: %w", rep.Lines, err)
 	}
-	fmt.Printf("audit OK:  %d lines, hash chain and ed25519 signatures valid (%s)\n", n, logPath)
+	fmt.Printf("audit OK:  %d lines in %d file(s), hash chain and ed25519 signatures valid (%s)\n", rep.Lines, rep.Files, logPath)
+	if rep.Partial {
+		fmt.Printf("note:      older files have been archived away; the chain was checked from seq %d, where a rotation marker names the hash it continues from\n", rep.FirstSeq)
+	}
 	// Say plainly whether truncation is covered. A chain with no anchor yet is
 	// healthy but unprotected against having its end cut off, and a judge
 	// should be able to see which of the two they are looking at.

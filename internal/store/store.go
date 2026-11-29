@@ -24,8 +24,6 @@ type Store struct {
 }
 
 const schema = `
-PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, channel TEXT NOT NULL, sender TEXT, subject TEXT,
   raw_enc TEXT NOT NULL, received_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new');
@@ -69,14 +67,12 @@ func Open(path string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer; avoids SQLITE_BUSY under concurrent runs
-	if _, err := db.Exec(schema + followupSchema); err != nil {
+	if _, err := db.Exec(pragmas); err != nil {
+		return nil, fmt.Errorf("pragmas: %w", err)
+	}
+	if err := migrate(db); err != nil {
+		_ = db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
-	}
-	if err := ensureColumn(db, "messages", "purged_at", "TEXT"); err != nil {
-		return nil, fmt.Errorf("migrate messages.purged_at: %w", err)
-	}
-	if err := ensureColumn(db, "messages", "headers_enc", "TEXT"); err != nil {
-		return nil, fmt.Errorf("migrate messages.headers_enc: %w", err)
 	}
 	blk, err := aes.NewCipher(key)
 	if err != nil {

@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,6 +36,14 @@ type Log struct {
 	prev string
 	seq  int64
 	path string
+
+	// Rotation (see rotate.go). Zero limits mean "never rotate".
+	maxLines    int
+	maxBytes    int64
+	lines       int
+	size        int64
+	lastArchive string
+	retryRotate time.Time
 }
 
 const genesis = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -51,22 +58,48 @@ func Open(path, keyPath string) (*Log, error) {
 		return nil, err
 	}
 	l := &Log{key: key, prev: genesis, path: path}
-	if f, err := os.Open(filepath.Clean(path)); err == nil {
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 1<<20), 8<<20)
-		for sc.Scan() {
-			var e Entry
-			if json.Unmarshal(sc.Bytes(), &e) == nil {
-				l.prev, l.seq = e.Hash, e.Seq
-			}
-		}
-		_ = f.Close() // read-only handle; nothing to flush
+	if last, lines, ok := scanFile(path); ok {
+		l.prev, l.seq, l.lines = last.Hash, last.Seq, lines
 	}
-	l.f, err = os.OpenFile(filepath.Clean(path), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
+	if st, err := os.Stat(path); err == nil {
+		l.size = st.Size()
+	}
+	// A crash between renaming the old file and writing the first line of the
+	// new one leaves no live entries: resume from the newest archive instead.
+	archives := archiveFiles(path)
+	if l.seq == 0 && len(archives) > 0 {
+		newest := archives[len(archives)-1]
+		if last, _, ok := scanFile(newest); ok {
+			l.prev, l.seq, l.lastArchive = last.Hash, last.Seq, filepath.Base(newest)
+		}
+	} else if len(archives) > 0 {
+		l.lastArchive = filepath.Base(archives[len(archives)-1])
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.ensureOpen(); err != nil {
 		return nil, err
 	}
 	return l, nil
+}
+
+// scanFile returns the last valid entry of a file and how many lines it holds.
+func scanFile(path string) (last Entry, lines int, ok bool) {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return Entry{}, 0, false
+	}
+	defer f.Close() // read-only handle; nothing to flush
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 8<<20)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) == nil {
+			last, ok = e, true
+			lines++
+		}
+	}
+	return last, lines, ok
 }
 
 func (l *Log) Path() string { return l.path }
@@ -80,17 +113,29 @@ func (l *Log) Append(runID, typ string, data any, ts time.Time) (Entry, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.maybeRotate()
+	if err := l.ensureOpen(); err != nil {
+		return Entry{}, err
+	}
+	return l.appendLocked(runID, typ, raw, ts)
+}
+
+// appendLocked signs and writes one entry. Callers hold l.mu and have an open file.
+func (l *Log) appendLocked(runID, typ string, raw json.RawMessage, ts time.Time) (Entry, error) {
 	e := Entry{Seq: l.seq + 1, TS: ts.UTC(), RunID: runID, Type: typ, Data: raw, Prev: l.prev}
 	e.Hash = digest(e)
 	e.Sig = base64.StdEncoding.EncodeToString(ed25519.Sign(l.key, []byte(e.Hash)))
 	line, _ := json.Marshal(e)
-	if _, err := l.f.Write(append(line, '\n')); err != nil {
+	line = append(line, '\n')
+	if _, err := l.f.Write(line); err != nil {
 		return Entry{}, err
 	}
 	if err := l.f.Sync(); err != nil {
 		return Entry{}, err
 	}
 	l.seq, l.prev = e.Seq, e.Hash
+	l.lines++
+	l.size += int64(len(line))
 	// Commit the head somewhere else every so often, so lines cannot be cut
 	// off the end of the chain unnoticed. A failed anchor must not fail the
 	// append: the action has already happened and its line is on disk.
@@ -106,10 +151,13 @@ func (l *Log) Append(runID, typ string, data any, ts time.Time) (Entry, error) {
 // shutdown always leaves the whole chain covered.
 func (l *Log) Close() error {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	if err := l.writeAnchor(); err != nil {
 		slog.Warn("could not write closing audit anchor", "err", err)
 	}
-	l.mu.Unlock()
+	if l.f == nil {
+		return nil
+	}
 	return l.f.Close()
 }
 
@@ -118,57 +166,6 @@ func digest(e Entry) string {
 	b, _ := json.Marshal(e)
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
-}
-
-// Verify re-computes every hash and signature. It returns the number of valid
-// lines, or an error naming the first broken line.
-func Verify(path string, pub ed25519.PublicKey) (int, error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 8<<20)
-	prev, n := genesis, 0
-	for sc.Scan() {
-		n++
-		var e Entry
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			return n - 1, fmt.Errorf("line %d: not valid JSON", n)
-		}
-		if e.Prev != prev {
-			return n - 1, fmt.Errorf("line %d (seq %d): chain broken, prev hash mismatch", n, e.Seq)
-		}
-		if digest(e) != e.Hash {
-			return n - 1, fmt.Errorf("line %d (seq %d): content altered, hash mismatch", n, e.Seq)
-		}
-		sig, err := base64.StdEncoding.DecodeString(e.Sig)
-		if err != nil || !ed25519.Verify(pub, []byte(e.Hash), sig) {
-			return n - 1, fmt.Errorf("line %d (seq %d): bad signature", n, e.Seq)
-		}
-		prev = e.Hash
-	}
-	return n, sc.Err()
-}
-
-// ReadRun returns all entries for one run, in order, for replay.
-func ReadRun(path, runID string) ([]Entry, error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []Entry
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 8<<20)
-	for sc.Scan() {
-		var e Entry
-		if json.Unmarshal(sc.Bytes(), &e) == nil && (runID == "" || e.RunID == runID) {
-			out = append(out, e)
-		}
-	}
-	return out, sc.Err()
 }
 
 func loadOrCreateKey(path string) (ed25519.PrivateKey, error) {
