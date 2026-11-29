@@ -1,0 +1,3 @@
+{"id":"27","group":"scam","name":"Bank name on a stranger's address, Reply-To elsewhere","channel":"email","from":"alerts@fnb-secure-mail.example","from_name":"First National Bank Security","reply_to":"case-desk@recovery-help.top","subject":"Action needed on your account",
+"body":"We noticed a problem with your account. Please reply to this email with your card number and date of birth so we can keep your account open.",
+"expect":{"verdict":["scam","suspicious"],"notes":"The display name claims a vetted organisation, the address is not on its domain, and replies go to a third domain."}}

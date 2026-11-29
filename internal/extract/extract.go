@@ -62,6 +62,11 @@ type Message struct {
 	From    string
 	Subject string
 	Body    string
+	// Email sender headers. Go code turns them into facts (internal/sender);
+	// they never reach a model.
+	FromName    string
+	ReplyTo     string
+	AuthResults []string // Authentication-Results values, topmost first
 }
 
 type Extractor interface {

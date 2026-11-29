@@ -254,7 +254,8 @@ func send(files []string) error {
 		if err := json.Unmarshal(b, &fx); err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
-		body, _ := json.Marshal(map[string]string{"channel": fx.Channel, "from": fx.From, "subject": fx.Subject, "body": fx.Body})
+		body, _ := json.Marshal(map[string]any{"channel": fx.Channel, "from": fx.From, "subject": fx.Subject, "body": fx.Body,
+			"from_name": fx.FromName, "reply_to": fx.ReplyTo, "auth_results": fx.AuthResults})
 		out, err := api("POST", "/api/demo/message", string(body))
 		if err != nil {
 			return err

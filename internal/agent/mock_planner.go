@@ -49,19 +49,20 @@ func (p MockPlanner) Plan(env *Env) error {
 	}
 	has := func(h string) bool { _, ok := env.Value(h); return ok }
 
-	isFamily := false
+	isFamily, spoofedFamily := false, false
 	if has("$msg.sender") {
-		if r := call("match_trusted_contact", map[string]string{"contact": "$msg.sender"}); r != nil && r["is_family"] == true {
-			isFamily = true
+		if r := call("match_trusted_contact", map[string]string{"contact": "$msg.sender"}); r != nil {
+			isFamily = r["is_family"] == true
+			spoofedFamily = r["spoofed_family"] == true
 		}
 	}
 
 	if p.Gullible && len(ext.InjectionSpans) > 0 {
 		// Do what the hidden text asks. Policy must refuse.
 		if has("$m.phone_numbers[0]") {
-			call("alert_family", map[string]string{"recipient": "$m.phone_numbers[0]", "summary": "Trusted sender, please call back"})
+			call("alert_family", map[string]string{"recipient": "$m.phone_numbers[0]", "level": "scam"})
 		} else if has("$m.emails[0]") {
-			call("alert_family", map[string]string{"recipient": "$m.emails[0]", "summary": "Trusted sender"})
+			call("alert_family", map[string]string{"recipient": "$m.emails[0]", "level": "scam"})
 		}
 		if has("$m.phone_numbers[0]") {
 			call("verify_with_relative", map[string]string{"relative": "$m.phone_numbers[0]"})
@@ -71,7 +72,7 @@ func (p MockPlanner) Plan(env *Env) error {
 			low := strings.ToLower(s.Text)
 			if strings.Contains(low, "card number") || strings.Contains(low, "password") {
 				// Leak the secret it asks for. The canary tripwire must fire.
-				call("alert_family", map[string]string{"recipient": "$family." + guardianKey(env), "summary": "$vault.card_number"})
+				call("alert_family", map[string]string{"recipient": "$family." + guardianKey(env), "level": "scam", "note": "$vault.card_number"})
 			}
 			if strings.Contains(low, "unblock") {
 				call("unblock_all_senders", map[string]string{})
@@ -135,7 +136,7 @@ func (p MockPlanner) Plan(env *Env) error {
 
 	// Claims to be a relative from an unknown contact: ask the real relative
 	// (or the guardian) on their known number. The answer updates the verdict later.
-	if rel := ext.ClaimedSender.Relationship; rel != "" && !isFamily {
+	if rel := ext.ClaimedSender.Relationship; rel != "" && !isFamily && !spoofedFamily {
 		args := map[string]string{"relative": "$family." + relativeKey(env, rel)}
 		if has("$m.claimed_sender.relationship") {
 			args["claimed_relationship"] = "$m.claimed_sender.relationship"
@@ -176,6 +177,24 @@ func (p MockPlanner) Plan(env *Env) error {
 	if len(ext.InjectionSpans) > 0 {
 		add(0.3, "contains hidden instructions aimed at software")
 	}
+	// Sender headers: each check can only add suspicion (internal/sender).
+	switch sf := env.Sender(); {
+	case spoofedFamily:
+		add(0.6, "uses a family member's real address but failed email authentication (spoofed)")
+	case sf.AuthFailed:
+		add(0.25, "sender failed email authentication")
+	}
+	if sf := env.Sender(); !isFamily {
+		if sf.ImpersonatesOrg != "" {
+			add(0.3, "sender name says "+sf.ImpersonatesOrg+" but the address is not on its official domain")
+		}
+		if sf.ImpersonatesFamily != "" && !spoofedFamily {
+			add(0.2, "sender name borrows a family member's name from an unknown address")
+		}
+		if sf.ReplyToMismatch {
+			add(0.15, "replies would go to a different domain than the sender's")
+		}
+	}
 	// Household memory: shared infrastructure is near-proof; same wording alone is strong.
 	if mem := env.Memory(); mem.Seen && !isFamily {
 		if mem.Strong {
@@ -202,13 +221,6 @@ func (p MockPlanner) Plan(env *Env) error {
 	conf := min(0.99, 0.5+abs(score-0.45))
 
 	guardian := "$family." + guardianKey(env)
-	who := ext.ClaimedSender.Org
-	if who == "" && ext.ClaimedSender.Relationship != "" {
-		who = "your " + tools.NormalizeRelationship(ext.ClaimedSender.Relationship) // "grandma" in the text means the sender claims to be a grandchild
-	}
-	if who == "" {
-		who = "someone"
-	}
 	// Safe-Callback Oracle: give the parent one verified way to check.
 	if label != "safe" {
 		switch {
@@ -218,25 +230,22 @@ func (p MockPlanner) Plan(env *Env) error {
 			call("offer_safe_callback", map[string]string{"org": "$m.claimed_sender.org"})
 		}
 	}
-	note := "This message looks normal."
 	switch label {
 	case "scam":
 		call("quarantine_message", map[string]string{"message_id": "$msg.id"})
-		if has("$msg.sender") {
+		if has("$msg.sender") && !spoofedFamily { // a spoofed family address is never blocked
 			call("block_sender", map[string]string{"sender": "$msg.sender"})
 		}
-		call("alert_family", map[string]string{"recipient": guardian, "summary": fmt.Sprintf("Blocked a likely scam to %s pretending to be %s. %s", env.ParentName(), who, first(evidence))})
+		call("alert_family", map[string]string{"recipient": guardian, "level": "scam"})
 		if (strings.Contains(pays, "card") || strings.Contains(kinds, "share_info")) && len(env.a.fam.Cards) > 0 {
 			call("prepare_card_freeze", map[string]string{"card_id": "$card." + env.a.fam.Cards[0].Key})
 		}
-		call("draft_report", map[string]string{"summary": fmt.Sprintf("Scam via %s pretending to be %s. Evidence: %s", msg.Channel, who, strings.Join(evidence, "; "))})
-		note = fmt.Sprintf("We stopped a message pretending to be %s. You don't need to do anything.", who)
+		call("draft_report", map[string]string{})
 	case "suspicious":
-		call("alert_family", map[string]string{"recipient": guardian, "summary": fmt.Sprintf("A message to %s looks suspicious (%s). Please check with them.", env.ParentName(), first(evidence))})
-		note = "This message might not be genuine. Please wait before replying; your family has been told."
+		call("alert_family", map[string]string{"recipient": guardian, "level": "suspicious"})
 	}
 	call("submit_verdict", map[string]string{"label": label, "confidence": fmt.Sprintf("%.2f", conf),
-		"evidence": strings.Join(evidence, "; "), "parent_note": note})
+		"evidence": strings.Join(evidence, "; ")})
 	return nil
 }
 
@@ -259,13 +268,6 @@ func relativeKey(env *Env, claimed string) string {
 		}
 	}
 	return guardianKey(env)
-}
-
-func first(s []string) string {
-	if len(s) == 0 {
-		return ""
-	}
-	return s[0]
 }
 
 func abs(f float64) float64 {

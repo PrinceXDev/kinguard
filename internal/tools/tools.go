@@ -32,6 +32,17 @@ type Call struct {
 	RunID     string
 	MessageID string
 	Args      map[string]taint.Value
+	// Facts are Go-derived enums for this run; tools that write text for
+	// people build it from these, never from Args.
+	Facts Facts
+	// Sender is the message's own From address and whether it failed email
+	// authentication, so contact checks can refuse a spoofed family address.
+	Sender SenderCheck
+}
+
+type SenderCheck struct {
+	Address    string
+	AuthFailed bool
 }
 
 type Result struct {
@@ -59,6 +70,8 @@ type Deps struct {
 	Offline   bool   // no outbound lookups (tests, judges without network)
 	DataDir   string // reports are written here
 	Partners  PartnerConfig
+	// AlertBudget caps alert_family per member per hour (0 = no cap).
+	AlertBudget int
 }
 
 type Registry struct {
@@ -76,8 +89,8 @@ func NewRegistry(d Deps) *Registry {
 		&offerCallback{dir: d.Directory, fam: d.Family},
 		&matchTrusted{fam: d.Family},
 		&quarantine{st: d.Store},
-		&blockSender{st: d.Store},
-		&alertFamily{fam: d.Family, n: d.Notifier},
+		&blockSender{st: d.Store, fam: d.Family, dir: d.Directory},
+		&alertFamily{fam: d.Family, n: d.Notifier, st: d.Store, budget: d.AlertBudget},
 		&verifyRelative{fam: d.Family, st: d.Store, n: d.Notifier},
 		&prepareFreeze{fam: d.Family, st: d.Store},
 		&draftReport{dir: d.DataDir},

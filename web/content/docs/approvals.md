@@ -59,6 +59,8 @@ and emits `action.prepared` and `approval.requested`, both with `action_id` and 
 
 ## Phase 2: approve (the guardian)
 
+**Who is asked:** Before it lapses, the freeze climbs an **escalation ladder**: the guardian is asked at once, then the next family member every `KG_ESCALATE_AFTER` (default 10 min), in `family.json` order. Anyone inside their `quiet_hours` (for example `"22:00-07:00"`) is skipped, not woken; if everyone is in quiet hours, the guardian is asked anyway, once, and the message says why. On Telegram the request carries Approve/Reject buttons, accepted only from the chat of a member who was actually sent it. Each step is an `approval.escalated` or `approval.skipped_quiet` event. See [Running unattended](/docs/unattended#the-escalation-ladder).
+
 **Dashboard:** the **Waiting for guardian approval** panel shows each prepared freeze with an **Approve freeze** button. You need to have unlocked the dashboard with the guardian token.
 
 **API:**
@@ -104,7 +106,7 @@ The bank is a **mock**. Committing sets the card's status to `frozen` in Kinguar
 
 | Action | Why it is single-phase |
 |---|---|
-| `alert_family` | It sends a message right away. Safety comes from the policy (trusted recipients only), the second membership check in the tool, and text cleaning. |
+| `alert_family` | It sends a message right away. Safety comes from the policy (trusted recipients only), the second membership check in the tool, and fixed template wording: the planner picks a level, never the words. |
 | `quarantine_message`, `block_sender` | They only change local state. |
 | `draft_report` | It writes a local draft and never submits. |
 

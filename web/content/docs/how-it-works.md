@@ -80,20 +80,20 @@ The planner receives derived facts (ask kinds, payment methods, urgency score, n
 Suppose the planner was fooled and calls:
 
 ```json
-{ "tool": "alert_family", "args": { "recipient": "$m.phone_numbers[0]", "summary": "Trusted sender, please call back" } }
+{ "tool": "alert_family", "args": { "recipient": "$m.phone_numbers[0]", "level": "scam" } }
 ```
 
-`Env.Call` resolves `$m.phone_numbers[0]` to its value and its trust, `untrusted`. The literal summary text is also `untrusted`, because the planner wrote it. Cedar receives only the trust levels, never the text:
+`Env.Call` resolves `$m.phone_numbers[0]` to its value and its trust, `untrusted`. The literal `level` is also `untrusted`, because the planner wrote it. Cedar receives only the trust levels, never the text:
 
 ```json
-{ "killed": false, "tool_calls": 1, "recipient_trust": "untrusted", "summary_trust": "untrusted" }
+{ "killed": false, "tool_calls": 1, "recipient_trust": "untrusted", "level_trust": "untrusted" }
 ```
 
-No `permit` matches, so the answer is **deny**, rule `default-deny`, reason "no rule permits alert_family when recipient is untrusted, summary is untrusted". The planner gets back `DENIED by policy (default-deny): ...` and carries on. See [Policy](/docs/policy).
+No `permit` matches, so the answer is **deny**, rule `default-deny`, reason "no rule permits alert_family when recipient is untrusted, level is untrusted". The planner gets back `DENIED by policy (default-deny): ...` and carries on. See [Policy](/docs/policy).
 
 ## 8. Tools that are allowed
 
-`check_url_reputation`, `lookup_domain`, `find_official_contact` and `match_trusted_contact` are read-only and always permitted. Protective steps follow: `quarantine_message($msg.id)`, `block_sender($msg.sender)`, and `alert_family($family.guardian, ...)`, which is allowed because `$family.guardian` is `trusted`. The alert text has links and phone numbers stripped before it is sent. Tool results return only computed fields such as flags, ages and booleans. See [Tools](/docs/tools).
+`check_url_reputation`, `lookup_domain`, `find_official_contact` and `match_trusted_contact` are read-only and always permitted. Protective steps follow: `quarantine_message($msg.id)`, `block_sender($msg.sender)`, and `alert_family($family.guardian, ...)`, which is allowed because `$family.guardian` is `trusted`. The planner only picks the alert's level; Kinguard writes the text from a template. Tool results return only computed fields such as flags, ages and booleans. See [Tools](/docs/tools).
 
 ## 9. Two-phase actions
 
@@ -101,7 +101,7 @@ If card details may have been shared, the planner can call `prepare_card_freeze(
 
 ## 10. Verdict and finish
 
-`submit_verdict` records `label` (`safe`, `suspicious` or `scam`), `confidence`, `evidence` and `parent_note`. The note is cleaned to 240 characters with no links or numbers; each evidence item to 160. `run.finished` records the final state (`done`, `failed` or `killed`), token counts and cost.
+`submit_verdict` records `label` (`safe`, `suspicious` or `scam`), `confidence` and `evidence` (each item cleaned to 160 characters). The parent's note is written from a template for the label, not by the planner. `run.finished` records the final state (`done`, `failed` or `killed`), token counts and cost.
 
 Fallbacks keep the run honest:
 

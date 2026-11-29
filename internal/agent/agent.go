@@ -21,6 +21,7 @@ import (
 	"github.com/kinguard/kinguard/internal/policy"
 	"github.com/kinguard/kinguard/internal/pressure"
 	"github.com/kinguard/kinguard/internal/runctl"
+	"github.com/kinguard/kinguard/internal/sender"
 	"github.com/kinguard/kinguard/internal/store"
 	"github.com/kinguard/kinguard/internal/tools"
 )
@@ -46,6 +47,13 @@ type Agent struct {
 	sem     chan struct{}
 	canary  *canaries
 	excl    *memory.Excluder
+	dir     *tools.Directory
+	authservID string
+	notifier   tools.Notifier
+	// EscalateAfter is how long each person on the approval ladder gets.
+	EscalateAfter time.Duration
+	// DigestEvery is how long a held-back alert waits before the digest.
+	DigestEvery time.Duration
 }
 
 type Config struct {
@@ -60,6 +68,10 @@ type Config struct {
 	Directory  *tools.Directory
 	MaxParallel int
 	ApprovalTimeout time.Duration
+	AuthservID  string
+	Notifier    tools.Notifier
+	EscalateAfter time.Duration
+	DigestEvery   time.Duration
 }
 
 func New(c Config) *Agent {
@@ -71,7 +83,11 @@ func New(c Config) *Agent {
 	}
 	a := &Agent{ext: c.Extractor, planner: c.Planner, reg: c.Registry, pol: c.Policy, bus: c.Bus, rc: c.Runctl,
 		st: c.Store, fam: c.Family, RunTimeout: 90 * time.Second, ApprovalTimeout: c.ApprovalTimeout, sem: make(chan struct{}, c.MaxParallel), canary: newCanaries(),
-		excl: memory.NewExcluder(c.Family, c.Directory)}
+		excl: memory.NewExcluder(c.Family, c.Directory), dir: c.Directory, authservID: c.AuthservID,
+		notifier: c.Notifier, EscalateAfter: c.EscalateAfter, DigestEvery: c.DigestEvery}
+	if a.DigestEvery <= 0 {
+		a.DigestEvery = 30 * time.Minute
+	}
 	c.Runctl.OnKill(a.onKill)
 	return a
 }
@@ -116,6 +132,19 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 	if !fresh {
 		return Outcome{Duplicate: true}, ErrDuplicate
 	}
+	if out, blocked := a.handleBlocked(m); blocked {
+		return out, nil
+	}
+	return a.run(m, runOpts{})
+}
+
+// runOpts set up a re-check: a preset run id and the run it re-reads.
+type runOpts struct {
+	runID     string
+	recheckOf string
+}
+
+func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 	a.sem <- struct{}{}
 	defer func() { <-a.sem }()
 
@@ -127,7 +156,10 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.RunTimeout)
 	defer cancel()
 
-	runID := "run_" + uuid.NewString()[:8]
+	runID := o.runID
+	if runID == "" {
+		runID = "run_" + uuid.NewString()[:8]
+	}
 	if err := a.st.CreateRun(runID, m.ID); err != nil {
 		return Outcome{}, err
 	}
@@ -135,6 +167,9 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 	sum := sha256.Sum256([]byte(text))
 	live := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text": capRunes(text, 6000), "extractor": a.ext.Name(), "planner": a.planner.Name()}
 	audited := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text_sha256": hex.EncodeToString(sum[:]), "text_len": len(text), "extractor": a.ext.Name(), "planner": a.planner.Name()}
+	if o.recheckOf != "" {
+		live["recheck_of"], audited["recheck_of"] = o.recheckOf, o.recheckOf
+	}
 	a.bus.EmitSplit(runID, "run.started", live, audited)
 
 	out := Outcome{RunID: runID}
@@ -179,9 +214,13 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 	}
 	a.emitSpans(runID, ext)
 
-	env := &Env{a: a, ctx: ctx, runID: runID, msg: m, ext: ext, values: buildValues(m, ext, a), pressure: pressure.Score(ext), msgSHA: hex.EncodeToString(sum[:])}
+	env := &Env{a: a, ctx: ctx, runID: runID, recheckOf: o.recheckOf, msg: m, ext: ext, values: buildValues(m, ext, a), pressure: pressure.Score(ext), msgSHA: hex.EncodeToString(sum[:])}
 	a.emitPressure(runID, env.pressure)
 	env.memory = a.remember(runID, m, ext)
+	if m.Channel == "email" {
+		env.sender = sender.Analyze(m.From, sender.Headers{FromName: m.FromName, ReplyTo: m.ReplyTo, AuthResults: m.AuthResults}, a.fam, a.dir, a.authservID)
+		a.bus.Emit(runID, "sender.checked", env.sender)
+	}
 	env.TokensIn, env.TokensOut = usage.In, usage.Out
 	env.CostUSD = Cost(a.ext.Name(), usage.In, usage.Out)
 	a.bus.Emit(runID, "handles", map[string]any{"handles": env.Handles()})
@@ -211,6 +250,39 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 		return finish("done", fallbackVerdict(env, "planner finished without a verdict"), env, "")
 	}
 	return finish("done", env.verdict, env, "")
+}
+
+// handleBlocked closes a message from a blocked sender without a model call:
+// it is quarantined and recorded as a short run, so the guardian still sees it
+// and a flood from one blocked sender costs nothing.
+func (a *Agent) handleBlocked(m extract.Message) (Outcome, bool) {
+	key := tools.BlockKey(m.From)
+	if key == "" || !a.st.IsBlocked(key) {
+		return Outcome{}, false
+	}
+	// Rows written before block_sender refused trusted contacts must not
+	// silence family or the bank.
+	if tools.ProtectedContact(a.fam, a.dir, key) != "" {
+		return Outcome{}, false
+	}
+	runID := "run_" + uuid.NewString()[:8]
+	if err := a.st.CreateRun(runID, m.ID); err != nil {
+		return Outcome{}, false
+	}
+	text := extract.FullText(m)
+	sum := sha256.Sum256([]byte(text))
+	live := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text": capRunes(text, 6000), "extractor": "blocklist", "planner": "blocklist"}
+	audited := map[string]any{"message_id": m.ID, "channel": m.Channel, "sender": m.From, "subject": m.Subject, "text_sha256": hex.EncodeToString(sum[:]), "text_len": len(text), "extractor": "blocklist", "planner": "blocklist"}
+	a.bus.EmitSplit(runID, "run.started", live, audited)
+	_ = a.st.SetMessageStatus(m.ID, "quarantined")
+	a.bus.Emit(runID, "message.blocked", map[string]any{"message_id": m.ID, "reason": "sender is on the blocklist"})
+	v := &Verdict{Label: "scam", Confidence: 0.95,
+		Evidence:   []string{"sender was blocked after an earlier scam"},
+		ParentNote: tools.ParentNote("scam", tools.Facts{ParentName: a.fam.ParentName})}
+	a.bus.Emit(runID, "verdict", v)
+	_ = a.st.FinishRun(runID, "done", v.Label, v.Confidence, v.ParentNote, "", 0, 0)
+	a.bus.Emit(runID, "run.finished", map[string]any{"state": "done", "tokens_in": 0, "tokens_out": 0, "cost_usd": 0, "error": ""})
+	return Outcome{RunID: runID, State: "done", Verdict: v, Executed: []ExecutedCall{}}, true
 }
 
 func fallbackVerdict(env *Env, why string) *Verdict {

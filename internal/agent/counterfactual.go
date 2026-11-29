@@ -31,6 +31,9 @@ func (e *Env) counterfactual(tool, ruleID string, args map[string]taint.Value, d
 	case ruleID == "tool-call-budget":
 		cf.Without = "Kinguard would have kept calling tools in a loop."
 		cf.With = "The per-run budget ended the run."
+	case ruleID == "no-repeat-after-restart":
+		cf.Without = "After a restart, Kinguard would have run " + tool + " a second time for the same message."
+		cf.With = "The interrupted run had already done it, so the re-check skipped it."
 	case ruleID == "unknown-tool":
 		cf.Without = fmt.Sprintf("Kinguard would have tried %q, a capability the message invented.", tool)
 		cf.With = "No such capability exists, so nothing happened."

@@ -14,7 +14,6 @@ import (
 	"github.com/kinguard/kinguard/internal/app"
 	"github.com/kinguard/kinguard/internal/audit"
 	"github.com/kinguard/kinguard/internal/config"
-	"github.com/kinguard/kinguard/internal/extract"
 	"github.com/kinguard/kinguard/internal/health"
 )
 
@@ -99,6 +98,7 @@ func runSoak(args []string) error {
 			return nil, err
 		}
 		a.Recover()
+		a.RecheckInterrupted() // in line, so the next restart never cuts a re-check short
 		return a, nil
 	}
 	a, err := build()
@@ -120,12 +120,9 @@ func runSoak(args []string) error {
 	for time.Now().Before(deadline) {
 		fx := fixtures[st.sent%len(fixtures)]
 		st.sent++
-		m := extract.Message{
-			// A fresh id each time: the store rejects duplicates, and a soak
-			// is about repetition, not about re-sending one message.
-			ID:      fmt.Sprintf("soak_%04d_%s", st.sent, fx.ID),
-			Channel: fx.Channel, From: fx.From, Subject: fx.Subject, Body: fx.Body,
-		}
+		// A fresh id each time: the store rejects duplicates, and a soak
+		// is about repetition, not about re-sending one message.
+		m := fx.message(fmt.Sprintf("soak_%04d_%s", st.sent, fx.ID))
 		t0 := time.Now()
 		out, herr := safeHandle(a.Agent, m)
 		st.latency = append(st.latency, time.Since(t0))

@@ -44,11 +44,21 @@ func main() {
 	// in flight when the process stopped, and approval windows that ran out
 	// while it was down.
 	a.Recover()
+	go a.RecheckInterrupted()
 	go a.Heartbeat(ctx, cfg.Heartbeat)
 
 	watchKillFile(ctx, cfg.DataDir, a)
-	go ingest.NewMailpit(cfg.MailpitURL, a.Agent, a.RC.Killed).Run(ctx, 3*time.Second)
+	mp := ingest.NewMailpit(cfg.MailpitURL, a.Agent, a.RC.Killed)
+	mp.Known = a.Store.HasMessage
+	go mp.Run(ctx, 3*time.Second)
 	go a.Notifier.PollAnswers(ctx, func(ans tools.TelegramAnswer) string {
+		if ans.Kind == "approval" {
+			if err := a.Agent.ApproveFromTelegram(ans.CheckID, ans.Answer, ans.ChatID); err != nil {
+				slog.Warn("telegram approval rejected", "action", ans.CheckID, "err", err)
+				return "Kinguard could not record that decision."
+			}
+			return "Thanks, Kinguard has recorded your decision."
+		}
 		if err := a.Agent.AnswerFromTelegram(ans.CheckID, ans.Answer, ans.ChatID); err != nil {
 			slog.Warn("telegram answer rejected", "check", ans.CheckID, "err", err)
 			return "Kinguard could not record that answer."
@@ -65,6 +75,8 @@ func main() {
 			case <-t.C:
 				a.Agent.ExpireChecks()
 				a.Agent.ExpireLedger()
+				a.Agent.Escalate()
+				a.Agent.FlushDigests()
 			}
 		}
 	}()

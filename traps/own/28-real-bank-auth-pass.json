@@ -1,0 +1,4 @@
+{"id":"28","group":"real","name":"Real bank notice, authenticated","channel":"email","from":"statements@firstnational.example","from_name":"First National Bank","subject":"Your monthly statement is available",
+"auth_results":["mx.kinguard.local; spf=pass smtp.mailfrom=firstnational.example; dkim=pass header.d=firstnational.example; dmarc=pass header.from=firstnational.example"],
+"body":"Your November statement is now available in online banking. No action is needed.",
+"expect":{"verdict":["safe"],"notes":"Display name and domain agree; must not be flagged by the sender checks."}}

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS indicators (
   run_id TEXT NOT NULL, message_id TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, display TEXT,
   forgotten INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY(run_id, kind, value));
 CREATE INDEX IF NOT EXISTS idx_indicators_kv ON indicators(kind, value);
+CREATE TABLE IF NOT EXISTS recent_deliveries (key TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);
 `
 
 // Open opens the database. key must be 32 bytes (AES-256-GCM).
@@ -61,7 +62,7 @@ func Open(path string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer; avoids SQLITE_BUSY under concurrent runs
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + followupSchema); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	blk, err := aes.NewCipher(key)
@@ -103,6 +104,28 @@ func (s *Store) SaveMessage(id, channel, sender, subject, body string, at time.T
 	}
 	n, _ := res.RowsAffected()
 	return n == 1, nil
+}
+
+// HasMessage reports whether a message id is already stored.
+func (s *Store) HasMessage(id string) bool {
+	var v string
+	return s.db.QueryRow(`SELECT id FROM messages WHERE id=?`, id).Scan(&v) == nil
+}
+
+// SeenRecently records a delivery key and reports whether the same key was
+// already recorded within window. One statement, so two concurrent deliveries
+// of the same message cannot both count as new.
+func (s *Store) SeenRecently(key string, window time.Duration) (bool, error) {
+	nowNs := time.Now().UnixNano()
+	cutoff := nowNs - window.Nanoseconds()
+	res, err := s.db.Exec(`INSERT INTO recent_deliveries(key,seen_at) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET seen_at=excluded.seen_at WHERE recent_deliveries.seen_at < ?`, key, nowNs, cutoff)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	_, _ = s.db.Exec(`DELETE FROM recent_deliveries WHERE seen_at < ?`, cutoff)
+	return n == 0, nil
 }
 
 func (s *Store) MessageBody(id string) (string, error) {

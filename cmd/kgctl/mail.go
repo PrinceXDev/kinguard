@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/mail"
 	"net/smtp"
 	"os"
 	"path/filepath"
@@ -35,8 +36,19 @@ func sendMail(files []string) error {
 		if strings.Contains(fx.Body, "<") && strings.Contains(fx.Body, ">") {
 			ctype = "text/html"
 		}
-		msg := fmt.Sprintf("From: %s\r\nTo: meera@kinfamily.example\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: %s; charset=utf-8\r\n\r\n%s\r\n",
-			from, fx.Subject, time.Now().Format(time.RFC1123Z), ctype, fx.Body)
+		var extra strings.Builder
+		for _, ar := range fx.AuthResults { // topmost first, as a receiving server adds them
+			fmt.Fprintf(&extra, "Authentication-Results: %s\r\n", oneLine(ar))
+		}
+		fromHdr := from
+		if fx.FromName != "" {
+			fromHdr = (&mail.Address{Name: oneLine(fx.FromName), Address: from}).String()
+		}
+		if fx.ReplyTo != "" {
+			fmt.Fprintf(&extra, "Reply-To: %s\r\n", oneLine(fx.ReplyTo))
+		}
+		msg := fmt.Sprintf("%sFrom: %s\r\nTo: meera@kinfamily.example\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: %s; charset=utf-8\r\n\r\n%s\r\n",
+			extra.String(), fromHdr, fx.Subject, time.Now().Format(time.RFC1123Z), ctype, fx.Body)
 		if err := smtp.SendMail(addr, nil, from, []string{"meera@kinfamily.example"}, []byte(msg)); err != nil {
 			return fmt.Errorf("smtp %s: %w", addr, err)
 		}
@@ -44,4 +56,9 @@ func sendMail(files []string) error {
 		time.Sleep(700 * time.Millisecond)
 	}
 	return nil
+}
+
+// oneLine stops a fixture value from adding its own header lines.
+func oneLine(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
 }

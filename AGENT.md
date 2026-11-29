@@ -48,7 +48,7 @@ It passes handles back as tool arguments. Literal strings it writes are tagged `
 
 | Tool | Effect | Policy rule | Notes |
 |---|---|---|---|
-| `match_trusted_contact` | read | `read-only-investigation` | exact address/number match; names never count |
+| `match_trusted_contact` | read | `read-only-investigation` | exact address/number match; names never count; a family address that failed email authentication returns `spoofed_family` instead of a match |
 | `check_url_reputation` | read | `read-only-investigation` | structural analysis, link is never opened |
 | `lookup_domain` | read (RDAP) | `read-only-investigation` | 4 s timeout; `KG_OFFLINE` skips |
 | `find_official_contact` | read | `read-only-investigation` | vetted `config/official_contacts.json` |
@@ -56,11 +56,11 @@ It passes handles back as tool arguments. Literal strings it writes are tagged `
 | `check_company` | read (akta.pro) | `read-only-investigation` | Is the claimed organisation a real, known company? Counts and status flags only. Needs `AKTA_API_KEY`; degrades to `not configured` |
 | `offer_safe_callback` | read | `safe-callback`, forbid `callback-never-from-message` | Safe-Callback Oracle: the parent's way back comes only from the card (`issuer`/`callback_phone` in `family.json`), the vetted directory, or the family list. Any `number`/`phone` argument that is not `trusted` is forbidden |
 | `quarantine_message` | reversible | `reversible-protection` | only the message being handled |
-| `block_sender` | reversible, local | `reversible-protection` | never contacts the sender |
-| `alert_family` | sends a message | `alert-only-trusted-family` | recipient trust must be `trusted`; tool re-checks membership; text sanitised |
+| `block_sender` | reversible, local | `reversible-protection` | never contacts the sender; refuses family, the card's bank number and official contacts (a spoofed trusted sender is quarantined, not blocked); enforced on arrival: a blocked sender's next message is closed with no model call |
+| `alert_family` | sends a message | `alert-only-trusted-family` | recipient trust must be `trusted`; tool re-checks membership; the planner picks a `level` and the text comes from a Go template (`internal/tools/templates.go`), never from the planner |
 | `verify_with_relative` | asks a family member "Is this really you?" | `verify-only-trusted-relative` | recipient must be a `$family` handle; fixed question text (only configured names + an allowlisted relationship word); once per message; answer via Telegram button (from that member's chat only), dashboard, or `kgctl answer`; expires after 30 min. NO → quarantine + block + verdict `scam`; YES → message released, verdict `safe` |
 | `prepare_card_freeze` | phase 1 of 2 | `freeze-only-trusted-card` | commit only via guardian `POST /api/actions/{id}/approve` |
-| `draft_report` | writes a draft file | `read-only-investigation` | never submitted |
+| `draft_report` | writes a draft file | `read-only-investigation` | never submitted; built from run facts |
 | `submit_verdict` | ends the run | `read-only-investigation` | |
 
 Every successful `quarantine_message`, `block_sender` and `prepare_card_freeze` writes a **ledger** row (effect, rule, message hash, evidence, undo step, expiry) and a `ledger.entry` audit event. Blocks lapse after 7 days; unapproved freezes lapse after `KG_APPROVAL_TIMEOUT` (default 30 min), which the agent records as a `decision.autonomous` event. Guardians undo with `POST /api/ledger/{id}/undo` / `kgctl undo`, reject freezes with `POST /api/actions/{id}/reject` / `kgctl reject`.
@@ -68,6 +68,8 @@ Every successful `quarantine_message`, `block_sender` and `prepare_card_freeze` 
 Every denied call carries a **counterfactual** (what would have happened without the policy, what happened instead, where the value came from) in its signed `policy.decision` event. `kgctl whatif <run_id>` prints them.
 
 **Canary tripwire:** the planner's handle list includes decoy secrets (`$vault.card_number`, `$vault.online_banking_pw`, random per start). If a decoy appears in any argument, in any spacing, the call is refused and the kill switch fires by itself (`kill.engaged by canary`).
+
+**Email sender checks:** `internal/sender` reads the `Authentication-Results` header (SPF, DKIM, DMARC), the `Reply-To` and the display name, and turns them into enums and booleans: failed authentication, replies going to another domain, a display name naming a vetted organisation or a family member the address does not belong to. The planner sees those facts, never the header text. Every check can only **lower** trust: a scammer can type `dmarc=pass` into a header, so a pass proves nothing, while a fail is evidence. Only the topmost `Authentication-Results` is read, or the one written by `KG_AUTHSERV_ID` when it is set. The key use: an email from a family member's exact address that failed authentication is treated as a spoof, not as family, so it is never trusted, never used to ask that relative, and never blocked.
 
 **Manipulation-Pressure Score:** `internal/pressure` scores eight tactics (urgency, authority, secrecy, fear, payment, identity, redirect, isolation) from extracted `pressure_spans`, combines them noisy-OR, and writes a template sentence for the parent.
 
@@ -81,7 +83,7 @@ Not exposed to the model at all: committing a freeze, unblocking, sending to arb
 
 The daemon is built to be left alone overnight, which means three things beyond the pipeline above.
 
-**It closes out its last life before starting a new one.** `app.Recover()` runs at boot, before any ingest loop. Runs that were still in flight when the process stopped are marked `interrupted` (never resumed: the model state is gone and replaying a plan could repeat a protective action), two-phase actions caught mid-commit are moved to `failed` rather than guessed either way, and any approval window that ran out while the process was down is resolved on the spot. Each of those is its own audit event, so a crash leaves a visible gap in the trace instead of a run that looks finished. Code: `internal/app/app.go`, `internal/store/watch.go`.
+**It closes out its last life before starting a new one.** `app.Recover()` runs at boot, before any ingest loop. Runs that were still in flight when the process stopped are marked `interrupted` (never resumed: the model state is gone and replaying a plan could repeat a protective action), two-phase actions caught mid-commit are moved to `failed` rather than guessed either way, and any approval window that ran out while the process was down is resolved on the spot. Each of those is its own audit event, so a crash leaves a visible gap in the trace instead of a run that looks finished. Interrupted runs are then **re-checked**, not resumed: a fresh run re-reads the stored message and may take any action the cut-off run had not already taken. What counts is what actually happened, not the old plan: an alert slot is reserved before an alert is sent, so a crash between sending and logging still counts as sent; a pending freeze or relative check, a quarantined message or a blocked sender all count too. A refused repeat is a policy decision with rule `no-repeat-after-restart`. Each interrupted run is re-checked at most once and a re-check is never re-checked. `KG_RECHECK=false` turns it off. Email headers are not stored, so sender checks do not run on a re-check. Code: `internal/app/app.go`, `internal/store/watch.go`, `internal/agent/recheck.go`.
 
 **It degrades instead of stopping.** `internal/health` is a small circuit breaker over the model path. After `KG_DEGRADE_AFTER` consecutive failures (default 3) it opens for `KG_DEGRADE_COOLOFF` (default 1m), and the quarantined reader and the planner fall through to their rule-based versions. The run still goes through the same taint tags, the same Cedar gate and the same audit chain; only the quality of the reading drops. Every flip emits `mode.changed`. Once the cooloff passes the next run retries the real model (half-open). The one thing the fallback will not do is re-plan a run in which the primary already executed a tool call, because a second block or a second prepared freeze is exactly the kind of quiet duplicate an unattended agent must not produce. Code: `internal/health/health.go`, `internal/extract/fallback.go`, `internal/agent/fallback.go`.
 
@@ -90,6 +92,10 @@ The daemon is built to be left alone overnight, which means three things beyond 
 ### Deciding alone when nobody answers
 
 A prepared card freeze waits `KG_APPROVAL_TIMEOUT` (default 30 minutes) for a guardian. If nobody answers, the agent settles it itself and emits `decision.autonomous` with what it chose and why. A lapse can only ever move to the **reversible** side: the prepared freeze is dropped, while the quarantine and the sender block stay in place. There is no path on which a timeout commits something irreversible.
+
+Before it lapses, the freeze climbs an **escalation ladder**: the guardian is asked at once, then the next family member every `KG_ESCALATE_AFTER` (default 10 min), in `family.json` order. Anyone inside their `quiet_hours` (for example `"22:00-07:00"`) is skipped, not woken; if everyone is in quiet hours, the guardian is asked anyway, once, and the message says why. On Telegram the request carries Approve/Reject buttons, accepted only from the chat of a member who was actually sent it. Each step is an `approval.escalated` or `approval.skipped_quiet` event. Code: `internal/agent/escalate.go`.
+
+Family alerts are **rationed**: at most `KG_ALERT_BUDGET` (default 6) `scam`/`suspicious` alerts per member per hour. The rest are held, and one digest per member (counts by level only) goes out once the oldest held alert has waited `KG_DIGEST_EVERY` (default 30 min), as an `alert.digest` event. A flood of scams cannot become a flood of pings that buries the one that matters. `relative_denied` alerts are never held. Code: `internal/tools/act.go`, `internal/agent/digest.go`.
 
 ### The autonomy counter
 

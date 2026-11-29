@@ -245,9 +245,16 @@ func (matchTrusted) Spec() Spec {
 }
 
 func (t matchTrusted) Run(_ context.Context, c Call) (Result, error) {
-	m, ok := t.fam.Match(arg(c, "contact"))
+	contact := arg(c, "contact")
+	m, ok := t.fam.Match(contact)
 	if !ok {
 		return Result{Data: map[string]any{"is_family": false}, Summary: "not a family contact"}, nil
+	}
+	// The address is right but the mail server says it was not sent from
+	// that domain: someone typed the family address into a From header.
+	if c.Sender.AuthFailed && c.Sender.Address != "" && BlockKey(contact) == BlockKey(c.Sender.Address) {
+		return Result{Data: map[string]any{"is_family": false, "spoofed_family": true, "member": "$family." + m.Key},
+			Summary: "family address, but it failed email authentication (spoofed)"}, nil
 	}
 	return Result{Data: map[string]any{"is_family": true, "member": "$family." + m.Key, "relationship": m.Relationship}, Summary: "family contact"}, nil
 }

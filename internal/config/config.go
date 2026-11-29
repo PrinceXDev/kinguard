@@ -42,6 +42,19 @@ type Config struct {
 	// irreversible action waits for a guardian before the agent decides for
 	// itself (always downwards, to the reversible outcome).
 	ApprovalTimeout       time.Duration
+	// AuthservID names the mail server whose Authentication-Results headers
+	// are believed. Empty: only the topmost header is read.
+	AuthservID string
+	// EscalateAfter: how long each person on the approval ladder gets before
+	// the next is asked. 0 = only the first person is asked.
+	EscalateAfter time.Duration
+	// AlertBudget caps family alerts per member per hour (0 = no cap); the
+	// rest go into a digest sent every DigestEvery.
+	AlertBudget int
+	DigestEvery time.Duration
+	// Recheck re-reads, after a restart, messages whose run was cut short,
+	// without repeating anything the cut-off run already did.
+	Recheck bool
 	Heartbeat             time.Duration // 0 disables the heartbeat line
 	DegradeAfter          int           // consecutive model failures before falling back
 	DegradeCooloff        time.Duration // how long the model path stays skipped
@@ -139,6 +152,11 @@ func Load() (*Config, error) {
 		HasAPIKey:      os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != "",
 
 		ApprovalTimeout:       envDur("KG_APPROVAL_TIMEOUT", 30*time.Minute),
+		AuthservID:            os.Getenv("KG_AUTHSERV_ID"),
+		EscalateAfter:         envDur("KG_ESCALATE_AFTER", 10*time.Minute),
+		AlertBudget:           envInt("KG_ALERT_BUDGET", 6),
+		DigestEvery:           envDur("KG_DIGEST_EVERY", 30*time.Minute),
+		Recheck:               os.Getenv("KG_RECHECK") != "false",
 		Heartbeat:             envDur("KG_HEARTBEAT", time.Minute),
 		DegradeAfter:          envInt("KG_DEGRADE_AFTER", 3),
 		DegradeCooloff:        envDur("KG_DEGRADE_COOLOFF", time.Minute),

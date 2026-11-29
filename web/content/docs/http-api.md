@@ -176,7 +176,7 @@ Response `202 {"message_id": "demo_1a2b3c4d"}`. The run happens in the backgroun
 
 ## POST /api/webhooks/sms
 
-Body `{"from": "...", "body": "..."}`, signed. Response `202 {"ok": true}`. Errors: `404 sms webhook disabled`, `401 bad signature`, `413 too large` (over 64 KB), `400` as for the demo route. Full guide and signing examples: [Channels](/docs/channels).
+Body `{"from": "...", "body": "...", "id": "<optional provider message id>"}`, signed. Response `202 {"ok": true}`, or `200 {"ok": true, "duplicate": true}` for a retried delivery (same `id`, or same sender and body within 10 minutes). Errors: `404 sms webhook disabled`, `401 bad signature`, `413 too large` (over 64 KB), `400` as for the demo route. Full guide and signing examples: [Channels](/docs/channels).
 
 ## GET /api/stream (SSE)
 
@@ -218,6 +218,12 @@ data: {"seq":2,"ts":"2026-11-27T05:18:44.0981419Z","run_id":"run_48f32e98","type
 | `action.committed` | yes | `action_id`, `kind`, `card_status` (`frozen`) |
 | `action.rolled_back` | yes | `action_id`, `kind`, `by` (`ui` or `file`) |
 | `verdict` | yes | `label`, `confidence`, `evidence` (list), `parent_note` |
+| `sender.checked` | yes | email sender facts: `spf`, `dkim`, `dmarc`, `auth_failed`, `reply_to_mismatch`, `impersonates_org`, `impersonates_family` |
+| `message.blocked` | yes | `message_id`, `reason`: a blocked sender's message closed without a model call |
+| `approval.escalated` | yes | `action_id`, `member`, `name`, `pos`, `via`, `override` |
+| `approval.skipped_quiet` | yes | `action_id`, `member`, `pos` |
+| `alert.digest` | yes | `member`, `levels` (counts), `via` |
+| `run.recheck` | yes | `of_run`, `message_id`: a fresh run re-reading an interrupted one |
 | `run.finished` | yes | `state`, `tokens_in`, `tokens_out`, `cost_usd`, `error` |
 | `kill.engaged` | no | `by` (`ui` or `file`), `inflight_runs`, `rolled_back` (count) |
 | `kill.released` | no | `by` (`ui`) |

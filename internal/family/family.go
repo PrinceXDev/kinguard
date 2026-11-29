@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Member struct {
@@ -18,6 +19,36 @@ type Member struct {
 	Phone          string `json:"phone"`
 	Email          string `json:"email"`
 	TelegramChatID string `json:"telegram_chat_id"`
+	// QuietHours like "22:00-07:00" (daemon's local time): the escalation
+	// ladder skips this member then, unless nobody else is awake.
+	QuietHours string `json:"quiet_hours,omitempty"`
+}
+
+// Quiet reports whether t falls in the member's quiet hours. A window may
+// cross midnight ("22:00-07:00").
+func (m Member) Quiet(t time.Time) bool {
+	from, to, ok := parseQuiet(m.QuietHours)
+	if !ok {
+		return false
+	}
+	now := t.Hour()*60 + t.Minute()
+	if from <= to {
+		return now >= from && now < to
+	}
+	return now >= from || now < to
+}
+
+func parseQuiet(s string) (from, to int, ok bool) {
+	a, b, found := strings.Cut(strings.TrimSpace(s), "-")
+	if !found {
+		return 0, 0, false
+	}
+	pf, err1 := time.Parse("15:04", strings.TrimSpace(a))
+	pt, err2 := time.Parse("15:04", strings.TrimSpace(b))
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return pf.Hour()*60 + pf.Minute(), pt.Hour()*60 + pt.Minute(), true
 }
 
 type Card struct {
@@ -47,6 +78,13 @@ func Load(path string) (*Config, error) {
 	}
 	if c.ParentName == "" || len(c.Members) == 0 {
 		return nil, fmt.Errorf("family config needs parent_name and at least one member")
+	}
+	for _, m := range c.Members {
+		if m.QuietHours != "" {
+			if _, _, ok := parseQuiet(m.QuietHours); !ok {
+				return nil, fmt.Errorf("family member %s: quiet_hours must look like 22:00-07:00", m.Key)
+			}
+		}
 	}
 	return &c, nil
 }
