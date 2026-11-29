@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/kinguard/kinguard/internal/extract"
@@ -88,14 +87,14 @@ func (a *Agent) AnswerCheck(checkID, answer, by string) error {
 	if answer == "no" {
 		// Skip what the run already did, so the ledger has no duplicate rows.
 		if a.st.MessageStatus(cp.MessageID) != "quarantined" {
-			env.Call("quarantine_message", map[string]string{"message_id": "$msg.id"})
+			_, _ = env.Call("quarantine_message", map[string]string{"message_id": "$msg.id"}) // outcome is in the audit log
 		}
-		if sender != "" && !a.st.IsBlocked(strings.ToLower(strings.TrimSpace(sender))) {
-			env.Call("block_sender", map[string]string{"sender": "$msg.sender"})
+		if sender != "" && !a.st.IsBlocked(tools.BlockKey(sender)) {
+			_, _ = env.Call("block_sender", map[string]string{"sender": "$msg.sender"})
 		}
 		if cp.MemberKey != guardianKey(env) {
-			env.Call("alert_family", map[string]string{"recipient": guardian,
-				"summary": fmt.Sprintf("%s confirmed the message to %s claiming to be them was NOT from them. Kinguard has quarantined and blocked it.", cp.MemberName, a.fam.ParentName)})
+			_, _ = env.Call("alert_family", map[string]string{"recipient": guardian,
+				"level": tools.AlertRelativeDenied, "about": "$family." + cp.MemberKey})
 		}
 		v = &Verdict{Label: "scam", Confidence: 0.99,
 			Evidence:   []string{fmt.Sprintf("%s said on their known number that it was not them", cp.MemberName)},

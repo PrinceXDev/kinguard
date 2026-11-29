@@ -21,10 +21,10 @@ Tools get values that already passed the policy check. They return only **comput
 | `check_company` | read, akta.pro | `read-only-investigation` | `name` |
 | `quarantine_message` | changes local status | `reversible-protection` | `message_id` |
 | `block_sender` | adds to local blocklist | `reversible-protection` | `sender` |
-| `alert_family` | **sends a message** | `alert-only-trusted-family` | `recipient`, `summary` |
+| `alert_family` | **sends a message** | `alert-only-trusted-family` | `recipient`, `level`, `about` (optional) |
 | `prepare_card_freeze` | phase 1 of 2 | `freeze-only-trusted-card` | `card_id` |
-| `draft_report` | writes a draft file | `read-only-investigation` | `summary` |
-| `submit_verdict` | ends the run | `read-only-investigation` | `label`, `confidence`, `evidence`, `parent_note` |
+| `draft_report` | writes a draft file | `read-only-investigation` | none |
+| `submit_verdict` | ends the run | `read-only-investigation` | `label`, `confidence`, `evidence` |
 
 **Not exposed to the agent at all:** committing a freeze, unfreezing, unblocking, sending to arbitrary recipients, opening links, any shell or file access.
 
@@ -35,6 +35,8 @@ Tools get values that already passed the policy check. They return only **comput
 Checks whether an address or number exactly matches a family member in `config/family.json`. Emails match case-insensitively. Phones match on the last 10 digits after removing everything that is not a digit, and need at least 7 digits. **Names are never used.**
 
 Returns `{"is_family": false}` or `{"is_family": true, "member": "$family.son", "relationship": "son"}`.
+
+If the contact is the message's own sender and the email **failed authentication** (see [Channels](/docs/channels#sender-checks)), the exact address is not enough: it returns `{"is_family": false, "spoofed_family": true, "member": "$family.guardian"}`. Someone typed the family address into the `From` header.
 
 ### `check_url_reputation`
 
@@ -87,7 +89,11 @@ Sets the current message's status to `quarantined` in Kinguard's database. It re
 
 ### `block_sender`
 
-Lower-cases the value and adds it to the local `blocklist` table. It **never contacts the sender**. Note: the blocklist is recorded but not yet consulted when new messages arrive.
+Normalises the value (email lower-cased; a phone number reduced to its last 10 digits, so `+1 (555) 013-7788` and `5550137788` are one entry) and adds it to the local `blocklist` table. It **never contacts the sender**.
+
+It **refuses** a family member's address or number, the bank number printed on a configured card, and official numbers or domains from the vetted directory. A `From` header can be spoofed, and blocking a spoofed trusted sender would silence the real one, so such a message is quarantined but its sender is never blocked.
+
+The blocklist is checked when a message arrives. A message from a blocked sender is quarantined and closed as a short run (verdict `scam`, a `message.blocked` event) with no model call, no tools and no second family alert.
 
 ### `alert_family`
 
@@ -96,7 +102,9 @@ Sends a short alert to a family member. Two locks:
 1. **Policy:** `recipient` must be `trusted`, so only a `$family.<key>` handle passes.
 2. **Defence in depth:** the tool looks the key up in `config/family.json` again and fails with "recipient is not a configured family member" otherwise.
 
-The text is `[Kinguard] ` plus the summary passed through `SafeText`: links become `[link removed]`, phone numbers become `[number removed]`, whitespace is collapsed, and it is cut to 300 characters. Delivery is through Telegram if `TELEGRAM_BOT_TOKEN` is set and the member has a `telegram_chat_id` (6 second timeout); otherwise a line is appended to `data/outbox.jsonl`:
+The planner chooses only a `level`: `scam`, `suspicious`, or `relative_denied` (with `about`, a `$family` handle). Kinguard writes the text itself from fixed sentences plus run facts that are enums or configured names: the channel, the top pressure tactics, the ask kinds, the hidden-instruction count and whether the scam was seen before. No words from the planner or the message reach the family, so a hijacked planner cannot pass on a scammer's script, even with the number spelled out in words. Templates: `internal/tools/templates.go`.
+
+Family alerts are **rationed**: at most `KG_ALERT_BUDGET` (default 6) `scam`/`suspicious` alerts per member per hour. The rest are held, and one digest per member (counts by level only) goes out once the oldest held alert has waited `KG_DIGEST_EVERY` (default 30 min), as an `alert.digest` event. A flood of scams cannot become a flood of pings that buries the one that matters. `relative_denied` alerts are never held. A held alert returns `{"sent": false, "held_for_digest": true}`. Delivery is through Telegram if `TELEGRAM_BOT_TOKEN` is set and the member has a `telegram_chat_id` (6 second timeout); otherwise a line is appended to `data/outbox.jsonl`:
 
 ```json
 {"text":"[Kinguard] Blocked a likely scam to Meera pretending to be First National Bank. ...","to":"Asha","ts":"2026-11-27T05:18:44Z"}
@@ -112,11 +120,11 @@ Phase 1 of 2. `card_id` must be a trusted `$card.<key>` handle and must exist in
 
 ### `draft_report`
 
-Writes `data/reports/<run_id>.md` with the header "Status: DRAFT, not submitted" and the summary cleaned by `SafeText` (up to 2000 characters). It is never sent anywhere.
+Writes `data/reports/<run_id>.md` with the header "Status: DRAFT, not submitted", the run's facts (channel, tactics, asks, hidden instructions) and blank lines for the family to fill in. It is never sent anywhere.
 
 ### `submit_verdict`
 
-Ends the run. `label` must be `safe`, `suspicious` or `scam`, and `confidence` must parse as a number. Evidence is split on `;`, each item cleaned to 160 characters; `parent_note` is cleaned to 240 characters.
+Ends the run. `label` must be `safe`, `suspicious` or `scam`, and `confidence` must parse as a number. Evidence (shown to the guardian) is split on `;`, and each item is cleaned to 160 characters with links, digits and spelled-out phone numbers removed. The parent's note is written from a template for the label, with one fixed piece of advice for the strongest pressure tactic.
 
 ## Run limits
 

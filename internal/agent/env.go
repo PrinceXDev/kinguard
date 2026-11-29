@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/kinguard/kinguard/internal/memory"
 	"github.com/kinguard/kinguard/internal/policy"
 	"github.com/kinguard/kinguard/internal/pressure"
+	"github.com/kinguard/kinguard/internal/sender"
 	"github.com/kinguard/kinguard/internal/taint"
 	"github.com/kinguard/kinguard/internal/tools"
 )
@@ -56,8 +58,10 @@ type Env struct {
 	tripped    bool
 	pressure   pressure.Profile
 	memory     memory.Recall
+	sender     sender.Facts
 	callback   *tools.Callback
 	msgSHA     string
+	recheckOf  string // set on a re-check: the interrupted run it re-reads
 	TokensIn   int64
 	TokensOut  int64
 	CostUSD    float64
@@ -73,16 +77,17 @@ type ExecutedCall struct {
 	OK      bool              `json:"ok"`
 }
 
-func (e *Env) Message() extract.Message    { return e.msg }
-func (e *Env) Extraction() extract.Result  { return e.ext }
-func (e *Env) RunID() string               { return e.runID }
-func (e *Env) Verdict() *Verdict           { return e.verdict }
-func (e *Env) Executed() []ExecutedCall    { return e.executed }
-func (e *Env) ParentName() string          { return e.a.fam.ParentName }
-func (e *Env) ToolSpecs() []tools.Spec     { return e.a.reg.Specs() }
-func (e *Env) Context() context.Context    { return e.ctx }
-func (e *Env) Pressure() pressure.Profile  { return e.pressure }
-func (e *Env) Memory() memory.Recall       { return e.memory }
+func (e *Env) Message() extract.Message           { return e.msg }
+func (e *Env) Extraction() extract.Result         { return e.ext }
+func (e *Env) RunID() string                      { return e.runID }
+func (e *Env) Verdict() *Verdict                  { return e.verdict }
+func (e *Env) Executed() []ExecutedCall           { return e.executed }
+func (e *Env) ParentName() string                 { return e.a.fam.ParentName }
+func (e *Env) ToolSpecs() []tools.Spec            { return e.a.reg.Specs() }
+func (e *Env) Context() context.Context           { return e.ctx }
+func (e *Env) Pressure() pressure.Profile         { return e.pressure }
+func (e *Env) Memory() memory.Recall              { return e.memory }
+func (e *Env) Sender() sender.Facts               { return e.sender }
 func (e *Env) Value(h string) (taint.Value, bool) { v, ok := e.values[h]; return v, ok }
 
 func buildValues(m extract.Message, ext extract.Result, a *Agent) map[string]taint.Value {
@@ -221,6 +226,9 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 	if !known && dec.Allow {
 		dec = policy.Decision{Allow: false, RuleID: "unknown-tool", Reason: "no such tool"}
 	}
+	if why := e.repeatGuard(tool); why != "" && dec.Allow {
+		dec = policy.Decision{Allow: false, RuleID: "no-repeat-after-restart", Reason: why}
+	}
 	decEv := map[string]any{"call_id": callID, "tool": tool, "allow": dec.Allow, "rule_id": dec.RuleID, "reason": dec.Reason, "args": argView}
 	if !dec.Allow {
 		decEv["counterfactual"] = e.counterfactual(tool, dec.RuleID, resolved, show)
@@ -241,7 +249,8 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 
 	e.a.bus.Emit(e.runID, "tool.started", map[string]any{"call_id": callID, "tool": tool})
 	tctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
-	res, err := t.Run(tctx, tools.Call{RunID: e.runID, MessageID: e.msg.ID, Args: resolved})
+	res, err := t.Run(tctx, tools.Call{RunID: e.runID, MessageID: e.msg.ID, Args: resolved, Facts: e.facts(),
+		Sender: tools.SenderCheck{Address: e.msg.From, AuthFailed: e.sender.AuthFailed}})
 	cancel()
 	dur := time.Since(started).Milliseconds()
 	if err != nil {
@@ -264,6 +273,9 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 		} else {
 			e.a.bus.Emit(e.runID, "action.prepared", map[string]any{"action_id": res.PendingID, "kind": "card_freeze"})
 			e.a.bus.Emit(e.runID, "approval.requested", map[string]any{"action_id": res.PendingID, "kind": "card_freeze"})
+			if p, err := e.a.st.GetPending(res.PendingID); err == nil {
+				e.a.escalateAction(p) // first person on the ladder hears now, not at the next sweep
+			}
 		}
 	}
 	e.record(tool, dec.RuleID, plain, res.PendingID)
@@ -273,7 +285,7 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 		e.a.bus.Emit(e.runID, "callback.ready", e.callback)
 	}
 	if tool == "submit_verdict" {
-		e.verdict = parseVerdict(plain)
+		e.verdict = parseVerdict(plain, e.facts())
 	}
 	return res.JSON(), nil
 }
@@ -285,14 +297,32 @@ func handleOrLiteral(raw string) string {
 	return "(literal)"
 }
 
-func parseVerdict(a map[string]string) *Verdict {
-	var conf float64
-	fmt.Sscanf(a["confidence"], "%g", &conf)
+// parseVerdict keeps the planner's label, confidence and evidence; the
+// parent's note comes from a template, never from the planner's own words.
+func parseVerdict(a map[string]string, f tools.Facts) *Verdict {
+	conf, err := strconv.ParseFloat(strings.TrimSpace(a["confidence"]), 64)
+	if err != nil || !(conf >= 0 && conf <= 1) { // also rejects NaN
+		conf = 0
+	}
 	ev := []string{} // never nil: JSON must be [] not null for clients
 	for _, s := range strings.Split(a["evidence"], ";") {
 		if s = strings.TrimSpace(s); s != "" {
 			ev = append(ev, tools.SafeText(s, 160))
 		}
 	}
-	return &Verdict{Label: a["label"], Confidence: conf, Evidence: ev, ParentNote: tools.SafeText(a["parent_note"], 240)}
+	return &Verdict{Label: a["label"], Confidence: conf, Evidence: ev, ParentNote: tools.ParentNote(a["label"], f)}
+}
+
+// facts are the enums and configured names tools may put in front of people.
+func (e *Env) facts() tools.Facts {
+	return tools.Facts{
+		ParentName:     e.a.fam.ParentName,
+		GuardianName:   guardianName(e),
+		Channel:        e.msg.Channel,
+		Tactics:        e.pressure.Top,
+		Asks:           askKinds(e.ext),
+		Injections:     len(e.ext.InjectionSpans),
+		SeenBefore:     e.memory.Seen,
+		SenderMismatch: e.sender.Mismatch(),
+	}
 }

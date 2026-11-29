@@ -49,6 +49,13 @@ CREATE TABLE IF NOT EXISTS indicators (
   run_id TEXT NOT NULL, message_id TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, display TEXT,
   forgotten INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY(run_id, kind, value));
 CREATE INDEX IF NOT EXISTS idx_indicators_kv ON indicators(kind, value);
+CREATE TABLE IF NOT EXISTS recent_deliveries (key TEXT PRIMARY KEY, seen_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_runs_message ON runs(message_id);
+CREATE INDEX IF NOT EXISTS idx_runs_state ON runs(state);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_run ON tool_calls(run_id);
+CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_actions(status);
+CREATE INDEX IF NOT EXISTS idx_ledger_target ON ledger(target);
+CREATE INDEX IF NOT EXISTS idx_ledger_status ON ledger(status);
 `
 
 // Open opens the database. key must be 32 bytes (AES-256-GCM).
@@ -61,7 +68,7 @@ func Open(path string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer; avoids SQLITE_BUSY under concurrent runs
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + followupSchema); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	blk, err := aes.NewCipher(key)
@@ -103,6 +110,28 @@ func (s *Store) SaveMessage(id, channel, sender, subject, body string, at time.T
 	}
 	n, _ := res.RowsAffected()
 	return n == 1, nil
+}
+
+// HasMessage reports whether a message id is already stored.
+func (s *Store) HasMessage(id string) bool {
+	var v string
+	return s.db.QueryRow(`SELECT id FROM messages WHERE id=?`, id).Scan(&v) == nil
+}
+
+// SeenRecently records a delivery key and reports whether the same key was
+// already recorded within window. One statement, so two concurrent deliveries
+// of the same message cannot both count as new.
+func (s *Store) SeenRecently(key string, window time.Duration) (bool, error) {
+	nowNs := time.Now().UnixNano()
+	cutoff := nowNs - window.Nanoseconds()
+	res, err := s.db.Exec(`INSERT INTO recent_deliveries(key,seen_at) VALUES(?,?)
+		ON CONFLICT(key) DO UPDATE SET seen_at=excluded.seen_at WHERE recent_deliveries.seen_at < ?`, key, nowNs, cutoff)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	_, _ = s.db.Exec(`DELETE FROM recent_deliveries WHERE seen_at < ?`, cutoff)
+	return n == 0, nil
 }
 
 func (s *Store) MessageBody(id string) (string, error) {
@@ -396,6 +425,7 @@ func (s *Store) IndicatorRows(verdicts []string, excludeRun string, limit int) (
 	if len(verdicts) == 0 {
 		return nil, nil
 	}
+	// #nosec G202 -- only "?" placeholders are concatenated; every value is a bound argument.
 	q := `SELECT i.run_id,i.kind,i.value,COALESCE(i.display,''),r.verdict,i.created_at FROM indicators i JOIN runs r ON r.id=i.run_id
 	  WHERE i.forgotten=0 AND i.run_id<>? AND r.verdict IN (?` + strings.Repeat(",?", len(verdicts)-1) + `) ORDER BY i.created_at DESC LIMIT ?`
 	args := []any{excludeRun}

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -56,7 +57,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(s.cors)
 	r.Use(newLimiter(20, 40).middleware) // 20 req/s per IP, burst 40
 
-	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	r.Route("/api", func(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireView)
@@ -157,11 +158,17 @@ func (s *Server) requireGuardian(next http.Handler) http.Handler {
 }
 
 type limiter struct {
-	mu     sync.Mutex
-	rate   float64
-	burst  float64
-	bucket map[string]*bucket
+	mu        sync.Mutex
+	rate      float64
+	burst     float64
+	bucket    map[string]*bucket
+	lastSweep time.Time
 }
+
+// limiterIdle is how long an unused bucket is kept. A bucket idle this long
+// has refilled to burst anyway, so dropping it changes no decision; without
+// the sweep an unattended daemon keeps one entry per client address forever.
+const limiterIdle = 5 * time.Minute
 
 type bucket struct {
 	tokens float64
@@ -176,6 +183,14 @@ func (l *limiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if now.Sub(l.lastSweep) > limiterIdle {
+		for k, b := range l.bucket {
+			if now.Sub(b.last) > limiterIdle {
+				delete(l.bucket, k)
+			}
+		}
+		l.lastSweep = now
+	}
 	b, ok := l.bucket[key]
 	if !ok {
 		b = &bucket{tokens: l.burst, last: now}
@@ -210,6 +225,19 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func jsonErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// actionErrCode maps a refused guardian action to a status: 423 while the
+// kill switch is on, 410 for an expired check, 409 for everything else.
+func actionErrCode(err error) int {
+	switch {
+	case errors.Is(err, runctl.ErrKilled):
+		return http.StatusLocked
+	case errors.Is(err, agent.ErrCheckExpired):
+		return http.StatusGone
+	default:
+		return http.StatusConflict
+	}
 }
 
 func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
@@ -352,11 +380,7 @@ func (s *Server) resume(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if err := s.Agent.Approve(id, "guardian"); err != nil {
-		code := http.StatusConflict
-		if errors.Is(err, runctl.ErrKilled) {
-			code = http.StatusLocked
-		}
-		jsonErr(w, code, err.Error())
+		jsonErr(w, actionErrCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"committed": true})
@@ -373,14 +397,7 @@ func (s *Server) answerCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Agent.AnswerCheck(chi.URLParam(r, "id"), body.Answer, "guardian:ui"); err != nil {
-		code := http.StatusConflict
-		switch {
-		case errors.Is(err, runctl.ErrKilled):
-			code = http.StatusLocked
-		case errors.Is(err, agent.ErrCheckExpired):
-			code = http.StatusGone
-		}
-		jsonErr(w, code, err.Error())
+		jsonErr(w, actionErrCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"recorded": true, "answer": body.Answer})
@@ -446,10 +463,17 @@ func (s *Server) forget(w http.ResponseWriter, r *http.Request) {
 }
 
 type inMsg struct {
+	// ID is the provider's own message id (e.g. a message SID), used to drop
+	// retried deliveries. Optional; without it, content is deduplicated.
+	ID      string `json:"id"`
 	Channel string `json:"channel"`
 	From    string `json:"from"`
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
+	// Optional email sender headers, for the demo route only.
+	FromName    string   `json:"from_name"`
+	ReplyTo     string   `json:"reply_to"`
+	AuthResults []string `json:"auth_results"`
 }
 
 func (m inMsg) valid() error {
@@ -461,7 +485,7 @@ func (m inMsg) valid() error {
 	if strings.TrimSpace(m.Body) == "" && strings.TrimSpace(m.Subject) == "" {
 		return errors.New("empty message")
 	}
-	if len(m.From) > 320 || len(m.Subject) > 998 {
+	if len(m.From) > 320 || len(m.Subject) > 998 || len(m.FromName) > 320 || len(m.ReplyTo) > 320 || len(m.AuthResults) > 10 {
 		return errors.New("field too long")
 	}
 	return nil
@@ -483,7 +507,8 @@ func (s *Server) demoMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := "demo_" + uuid.NewString()[:8]
-	ingest.Dispatch(s.Agent, extract.Message{ID: id, Channel: m.Channel, From: m.From, Subject: m.Subject, Body: m.Body}, nil)
+	ingest.Dispatch(s.Agent, extract.Message{ID: id, Channel: m.Channel, From: m.From, Subject: m.Subject, Body: m.Body,
+		FromName: m.FromName, ReplyTo: m.ReplyTo, AuthResults: m.AuthResults}, nil)
 	writeJSON(w, http.StatusAccepted, map[string]any{"message_id": id})
 }
 
@@ -516,6 +541,35 @@ func (s *Server) smsWebhook(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ingest.Dispatch(s.Agent, extract.Message{ID: "sms_" + uuid.NewString()[:8], Channel: "sms", From: m.From, Body: m.Body}, nil)
+	id, dup, err := s.smsID(m)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "store error")
+		return
+	}
+	if dup {
+		// 200, not an error: the provider must stop retrying a delivery we have.
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
+		return
+	}
+	ingest.Dispatch(s.Agent, extract.Message{ID: id, Channel: "sms", From: m.From, Body: m.Body}, nil)
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+var providerID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// SMSDedupWindow covers provider retries, which arrive within minutes.
+const SMSDedupWindow = 10 * time.Minute
+
+// smsID picks a stable id for a webhook delivery and says whether it is a
+// repeat. Providers retry on timeouts, and every retry used to become a new
+// run and a second family alert.
+func (s *Server) smsID(m inMsg) (string, bool, error) {
+	if providerID.MatchString(m.ID) {
+		id := "sms_p_" + m.ID
+		return id, s.Store.HasMessage(id), nil
+	}
+	from := strings.TrimSpace(m.From)
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s|%s", len(from), from, m.Body))) // length prefix: no from/body boundary ambiguity
+	dup, err := s.Store.SeenRecently("sms:"+hex.EncodeToString(sum[:]), SMSDedupWindow)
+	return "sms_" + uuid.NewString()[:8], dup, err
 }

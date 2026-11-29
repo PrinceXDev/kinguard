@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 type Member struct {
@@ -18,6 +20,36 @@ type Member struct {
 	Phone          string `json:"phone"`
 	Email          string `json:"email"`
 	TelegramChatID string `json:"telegram_chat_id"`
+	// QuietHours like "22:00-07:00" (daemon's local time): the escalation
+	// ladder skips this member then, unless nobody else is awake.
+	QuietHours string `json:"quiet_hours,omitempty"`
+}
+
+// Quiet reports whether t falls in the member's quiet hours. A window may
+// cross midnight ("22:00-07:00").
+func (m Member) Quiet(t time.Time) bool {
+	from, to, ok := parseQuiet(m.QuietHours)
+	if !ok {
+		return false
+	}
+	now := t.Hour()*60 + t.Minute()
+	if from <= to {
+		return now >= from && now < to
+	}
+	return now >= from || now < to
+}
+
+func parseQuiet(s string) (from, to int, ok bool) {
+	a, b, found := strings.Cut(strings.TrimSpace(s), "-")
+	if !found {
+		return 0, 0, false
+	}
+	pf, err1 := time.Parse("15:04", strings.TrimSpace(a))
+	pt, err2 := time.Parse("15:04", strings.TrimSpace(b))
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return pf.Hour()*60 + pf.Minute(), pt.Hour()*60 + pt.Minute(), true
 }
 
 type Card struct {
@@ -37,7 +69,7 @@ type Config struct {
 }
 
 func Load(path string) (*Config, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read family config: %w", err)
 	}
@@ -47,6 +79,13 @@ func Load(path string) (*Config, error) {
 	}
 	if c.ParentName == "" || len(c.Members) == 0 {
 		return nil, fmt.Errorf("family config needs parent_name and at least one member")
+	}
+	for _, m := range c.Members {
+		if m.QuietHours != "" {
+			if _, _, ok := parseQuiet(m.QuietHours); !ok {
+				return nil, fmt.Errorf("family member %s: quiet_hours must look like 22:00-07:00", m.Key)
+			}
+		}
 	}
 	return &c, nil
 }
@@ -79,6 +118,19 @@ func (c *Config) Match(contact string) (*Member, bool) {
 		}
 	}
 	return nil, false
+}
+
+// IsGuardian reports whether the member holds the guardian role.
+func (m Member) IsGuardian() bool { return m.Role == "guardian" }
+
+// Guardian is the first member with the guardian role, or nil if none has it.
+func (c *Config) Guardian() *Member {
+	for i := range c.Members {
+		if c.Members[i].IsGuardian() {
+			return &c.Members[i]
+		}
+	}
+	return nil
 }
 
 func (c *Config) Member(key string) (*Member, bool) {

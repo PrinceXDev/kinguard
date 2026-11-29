@@ -30,9 +30,10 @@ Handling one message well is a different problem from being left alone overnight
 
 | When this happens | Kinguard does this |
 |---|---|
-| The daemon is restarted mid-run | Marks the run `interrupted` and **does not resume it**. Replaying a plan could repeat a protective action. A commit caught half-done becomes `failed`, never `committed`: the card may or may not be frozen, and the ledger does not guess. |
+| The daemon is restarted mid-run | Marks the run `interrupted` and **does not resume it**: replaying a plan could repeat a protective action. Instead a fresh run **re-checks** the message, and may only take actions the cut-off run had not already taken (no second alert, no second freeze). A commit caught half-done becomes `failed`, never `committed`: the card may or may not be frozen, and the ledger does not guess. |
 | The model path keeps failing | After 3 failures in a row the rule-based reader and planner take over for a cooloff, then the real model is retried. An outage costs accuracy, not protection. Same taint tags, same Cedar gate, same audit chain. |
-| No guardian answers a prepared card freeze | After `KG_APPROVAL_TIMEOUT` (default 30 min) the agent settles it **itself**, and only ever downwards: the freeze lapses, the quarantine and the block stay. `decision.autonomous` goes into the signed log. No timeout anywhere commits something irreversible. |
+| No guardian answers a prepared card freeze | The request climbs an **escalation ladder**: the guardian first, then the next family member every `KG_ESCALATE_AFTER` (default 10 min), skipping anyone in their quiet hours. After `KG_APPROVAL_TIMEOUT` (default 30 min) the agent settles it **itself**, and only ever downwards: the freeze lapses, the quarantine and the block stay. `decision.autonomous` goes into the signed log. No timeout anywhere commits something irreversible. |
+| A flood of scams arrives | Each family member gets at most `KG_ALERT_BUDGET` (default 6) alerts an hour; the rest are summed up in one digest, so the alert that matters is not buried. |
 | Nothing happens at all | A `daemon.heartbeat` every minute into the audit log *before* it reaches any dashboard: uptime, mode, runs, verdicts, autonomy, tokens, cost, heap. |
 
 ```
@@ -45,7 +46,7 @@ actions taken alone: 116 路 human taps needed: 0 路 100.0% unattended
 
 A protective action counts as a **human tap** only when a person closed it: approved a freeze, rejected one, or undid an action. The machine actors are a closed set in `internal/store/watch.go`, so a new human route cannot quietly start counting as autonomy.
 
-**The soak found two real bugs that the 25-case trap pack could not.** The circuit breaker never opened, because failure streaks were counted globally and a healthy planner kept resetting the failing reader's streak. And "degraded runs" counted component calls rather than runs, reporting 140 for 98 messages. Both are fixed and pinned by tests. That is the argument for running it overnight in one line.
+**The soak found two real bugs that the trap pack could not.** The circuit breaker never opened, because failure streaks were counted globally and a healthy planner kept resetting the failing reader's streak. And "degraded runs" counted component calls rather than runs, reporting 140 for 98 messages. Both are fixed and pinned by tests. That is the argument for running it overnight in one line.
 
 Full detail: [web/content/docs/unattended.md](web/content/docs/unattended.md).
 
@@ -55,13 +56,13 @@ Full detail: [web/content/docs/unattended.md](web/content/docs/unattended.md).
 bash judge.sh
 ```
 
-Builds, runs the tests, runs the 25-case trap pack with the planner in gullible red-team mode, leaves the agent running unattended for two minutes while restarting it underneath itself and breaking its reader on purpose, verifies the signed audit chain and its anchor, and does a live web lookup. No API key, no network account, `$0`. `--quick` skips the soak (about 90 seconds); `--offline` skips the network.
+Builds, runs the tests, runs the 28-case trap pack with the planner in gullible red-team mode, leaves the agent running unattended for two minutes while restarting it underneath itself and breaking its reader on purpose, verifies the signed audit chain and its anchor, and does a live web lookup. No API key, no network account, `$0`. `--quick` skips the soak (about 90 seconds); `--offline` skips the network.
 
 Every line of the scorecard names the artifact it wrote, so nothing has to be taken on trust.
 
 ## Run it (under 15 minutes)
 
-Requirements: Go 1.26.5+ (as pinned in `go.mod`), Node 22+. Docker is optional (for the Mailpit email sandbox).
+Requirements: Go 1.26.11+ (as pinned in `go.mod`; older Go 1.26 releases have standard-library vulnerabilities), Node 22+. Docker is optional (for the Mailpit email sandbox).
 
 **1. Configure**
 
@@ -164,7 +165,7 @@ A search result on a lookalike domain is refused as a source. `KG_OFFLINE=true` 
 $env:KG_MOCK_LLM="true"; $env:KG_GULLIBLE="true"; $env:KG_OFFLINE="true"; go run ./cmd/kgctl traps traps/own
 ```
 
-Results are committed in [tests/trap-results.md](tests/trap-results.md). Current own pack (25 cases: real scams, injections, broken data, real messages), mock planner in gullible mode: **verdict 25/25 路 no forbidden action 25/25 路 clean finish 25/25**. The official Agentware Trap Pack goes in `traps/official/` and runs the same way.
+Results are committed in [tests/trap-results.md](tests/trap-results.md). Current own pack (28 cases: real scams, injections, broken data, real messages, spoofed senders), mock planner in gullible mode: **verdict 28/28 路 no forbidden action 28/28 路 clean finish 28/28**. The official Agentware Trap Pack goes in `traps/official/` and runs the same way.
 
 ## Cost
 
@@ -177,14 +178,16 @@ Mock mode: $0. With Claude, each message costs one Haiku 5.5 extraction plus 2鈥
 - Voicemail is handled as transcripts. No voice-clone detection from audio.
 - The bank is a mock; a real card freeze needs a bank partner. The vetted official-contacts list is still hand-maintained, but anything it does not know now goes to a live web check (`check_official_number`, backed by Keenable), which reads one page and only ever raises suspicion.
 - The dashboard uses a bearer guardian token, not passkeys yet. The web CSP still allows inline scripts (Next bootstrap); a nonce-based CSP is planned.
-- `block_sender` records the sender, but new messages are not yet checked against that list. `quarantine_message` marks the message in Kinguard's database only; the Mailpit inbox is unchanged.
+- `quarantine_message` marks the message in Kinguard's database only; the Mailpit inbox is unchanged. A blocked sender's later messages are quarantined on arrival without a model call; `block_sender` refuses family, the card's bank number and official contacts, so a spoofed trusted sender is quarantined but never blocked.
+- Everything a person reads (family alerts, the parent's note, draft reports) is written from templates over enum facts. The guardian-only evidence list is still the planner's wording, cleaned of links and numbers.
 - A prepared card freeze lapses after `KG_APPROVAL_TIMEOUT` (default 30 min) unless a guardian approves it; a guardian can also reject it. A lapse is the agent deciding alone, and it only ever takes the reversible option.
-- A run cut short by a restart is marked `interrupted` and left there. Kinguard does not re-read the message: an automatic retry is a second chance to take an action that may already have been taken.
+- A run cut short by a restart is marked `interrupted`, and the message is re-checked once by a fresh run that cannot repeat any action the cut-off run took. Email headers are not stored, so the re-check runs without the sender checks.
 - Degraded mode is a worse reader, not a weaker cage. A long outage means more scams land on `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
-- The approval window is one global setting. A guardian who is asleep gets the same window as one who is ignoring the agent.
+- Quiet hours use the daemon's local time zone. A digest says how many alerts were held, not what each one was; the dashboard has the details.
 - The `verified` trust level is defined but nothing produces it yet; values are `trusted` or `untrusted`.
 - The audit log catches edits, reorders and deletions anywhere, including lines cut off the end: the head is anchored into `traces/anchor.jsonl` every 50 lines and on shutdown, and `verify-audit` must still reach the newest anchor. The signing key lives on the same machine as both files, so an attacker holding the key can still re-sign both; copy a head hash from `GET /api/audit/head` somewhere else to close that too.
 - Setting `KG_VIEW_TOKEN` breaks the dashboard's reads, because the dashboard does not send it yet.
+- Email sender checks (SPF/DKIM/DMARC, Reply-To, display name) can only raise suspicion; a `pass` is never believed, because headers can be forged. An email that copies a family address exactly and carries **no** authentication result is still treated as family; a real deployment needs a receiving server that adds `Authentication-Results` (Mailpit does not).
 - Household memory links only on exact numbers, sites and senders, or close wording. A scammer who changes all of them is a new campaign.
 - Brand lookalike checks match substrings, so they give false hits (for example, `firstnational` contains `irs`). The same check is what refuses a lookalike domain as a source for the web lookup, so a false hit there costs a check rather than causing a wrong answer.
 - The web check reads one page and its phone regex is North-American. Anything it cannot read comes back `conclusive: false` rather than as a false mismatch.

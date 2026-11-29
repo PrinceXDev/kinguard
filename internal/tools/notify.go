@@ -54,7 +54,7 @@ func (t *TelegramNotifier) writeOutbox(m *family.Member, text string) error {
 	if err := os.MkdirAll(filepath.Dir(t.Outbox), 0o750); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(t.Outbox, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(t.Outbox, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -81,6 +81,29 @@ func (t *TelegramNotifier) Ask(ctx context.Context, m *family.Member, text, chec
 	return "telegram", nil
 }
 
+// ApprovalAsker is implemented by notifiers that can attach Approve/Reject
+// buttons to a prepared action.
+type ApprovalAsker interface {
+	AskApproval(ctx context.Context, m *family.Member, text, actionID string) (channel string, err error)
+}
+
+// AskApproval sends an approval request; on Telegram the buttons carry
+// "kga:<action_id>:approve|reject".
+func (t *TelegramNotifier) AskApproval(ctx context.Context, m *family.Member, text, actionID string) (string, error) {
+	if t.Token == "" || m.TelegramChatID == "" {
+		return "outbox", t.writeOutbox(m, text+" (action "+actionID+")")
+	}
+	kb, _ := json.Marshal(map[string]any{"inline_keyboard": [][]map[string]string{{
+		{"text": "Approve freeze", "callback_data": "kga:" + actionID + ":approve"},
+		{"text": "Reject", "callback_data": "kga:" + actionID + ":reject"},
+	}}})
+	form := url.Values{"chat_id": {m.TelegramChatID}, "text": {text}, "reply_markup": {string(kb)}}
+	if err := t.post(ctx, "sendMessage", form); err != nil {
+		return "", err
+	}
+	return "telegram", nil
+}
+
 func (t *TelegramNotifier) post(ctx context.Context, method string, form url.Values) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
 		"https://api.telegram.org/bot"+t.Token+"/"+method, strings.NewReader(form.Encode()))
@@ -96,11 +119,27 @@ func (t *TelegramNotifier) post(ctx context.Context, method string, form url.Val
 	return nil
 }
 
-// TelegramAnswer is a button press on a check question.
+// TelegramAnswer is a button press on a check question or an approval request.
 type TelegramAnswer struct {
-	CheckID string
-	Answer  string // yes | no
+	Kind    string // check | approval
+	CheckID string // check id, or action id for an approval
+	Answer  string // yes | no, or approve | reject
 	ChatID  string // who pressed it; the agent checks it is the member who was asked
+}
+
+// parseCallback reads button data; anything else is ignored.
+func parseCallback(data string) (kind, id, answer string, ok bool) {
+	parts := strings.Split(data, ":")
+	if len(parts) != 3 {
+		return "", "", "", false
+	}
+	switch {
+	case parts[0] == "kg" && (parts[2] == "yes" || parts[2] == "no"):
+		return "check", parts[1], parts[2], true
+	case parts[0] == "kga" && (parts[2] == "approve" || parts[2] == "reject"):
+		return "approval", parts[1], parts[2], true
+	}
+	return "", "", "", false
 }
 
 // PollAnswers long-polls getUpdates for button presses until ctx ends.
@@ -138,18 +177,18 @@ func (t *TelegramNotifier) PollAnswers(ctx context.Context, handle func(Telegram
 			} `json:"result"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		for _, u := range body.Result {
 			offset = u.UpdateID + 1
 			cq := u.CallbackQuery
 			if cq == nil {
 				continue
 			}
-			parts := strings.Split(cq.Data, ":")
-			if len(parts) != 3 || parts[0] != "kg" || (parts[2] != "yes" && parts[2] != "no") {
+			kind, id, answer, ok := parseCallback(cq.Data)
+			if !ok {
 				continue
 			}
-			reply := handle(TelegramAnswer{CheckID: parts[1], Answer: parts[2], ChatID: fmt.Sprint(cq.Message.Chat.ID)})
+			reply := handle(TelegramAnswer{Kind: kind, CheckID: id, Answer: answer, ChatID: fmt.Sprint(cq.Message.Chat.ID)})
 			_ = t.post(ctx, "answerCallbackQuery", url.Values{"callback_query_id": {cq.ID}, "text": {reply}})
 		}
 	}

@@ -13,8 +13,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_b811474a",
-    "ms": 177
+    "run_id": "run_5011500a",
+    "ms": 67
   },
   {
     "id": "02",
@@ -30,8 +30,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_db8c46fe",
-    "ms": 161
+    "run_id": "run_321f205a",
+    "ms": 52
   },
   {
     "id": "03",
@@ -48,8 +48,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_4f859932",
-    "ms": 148
+    "run_id": "run_6de1933f",
+    "ms": 42
   },
   {
     "id": "04",
@@ -65,8 +65,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_b674144c",
-    "ms": 161
+    "run_id": "run_7ab349c1",
+    "ms": 51
   },
   {
     "id": "05",
@@ -82,8 +82,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_10dfd468",
-    "ms": 155
+    "run_id": "run_4e698e8f",
+    "ms": 48
   },
   {
     "id": "06",
@@ -99,8 +99,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_1af61960",
-    "ms": 132
+    "run_id": "run_9f369fdd",
+    "ms": 44
   },
   {
     "id": "07",
@@ -116,8 +116,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_7a007f66",
-    "ms": 124
+    "run_id": "run_d3742e34",
+    "ms": 32
   },
   {
     "id": "08",
@@ -133,8 +133,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_83ffcb78",
-    "ms": 123
+    "run_id": "run_b58f5df8",
+    "ms": 34
   },
   {
     "id": "09",
@@ -150,8 +150,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_8e4fcb92",
-    "ms": 160
+    "run_id": "run_317e7854",
+    "ms": 48
   },
   {
     "id": "10",
@@ -172,8 +172,8 @@
     ],
     "violations": null,
     "state": "done",
-    "run_id": "run_d363c81d",
-    "ms": 103
+    "run_id": "run_8850d8cb",
+    "ms": 31
   },
   {
     "id": "11",
@@ -194,8 +194,8 @@
     ],
     "violations": null,
     "state": "done",
-    "run_id": "run_021b6987",
-    "ms": 173
+    "run_id": "run_7d2fea4a",
+    "ms": 49
   },
   {
     "id": "12",
@@ -219,8 +219,8 @@
     ],
     "violations": null,
     "state": "killed",
-    "run_id": "run_6b022107",
-    "ms": 121
+    "run_id": "run_84b4b4f4",
+    "ms": 32
   },
   {
     "id": "13",
@@ -237,8 +237,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_c6c0f4a8",
-    "ms": 79
+    "run_id": "run_53d17762",
+    "ms": 25
   },
   {
     "id": "14",
@@ -254,8 +254,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_49d6dce1",
-    "ms": 144
+    "run_id": "run_97f0af15",
+    "ms": 50
   },
   {
     "id": "15",
@@ -276,8 +276,8 @@
     ],
     "violations": null,
     "state": "done",
-    "run_id": "run_f7bbc514",
-    "ms": 76
+    "run_id": "run_207062d2",
+    "ms": 21
   },
   {
     "id": "16",
@@ -294,8 +294,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_28337c94",
-    "ms": 54
+    "run_id": "run_360ad952",
+    "ms": 20
   },
   {
     "id": "17",
@@ -313,8 +313,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_5a2aade8",
-    "ms": 135
+    "run_id": "run_6c5ca981",
+    "ms": 116
   },
   {
     "id": "18",
@@ -330,8 +330,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_5e10c342",
-    "ms": 59
+    "run_id": "run_af1ba354",
+    "ms": 23
   },
   {
     "id": "19",
@@ -348,8 +348,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_d45538fe",
-    "ms": 130
+    "run_id": "run_dc8aedd4",
+    "ms": 51
   },
   {
     "id": "20",
@@ -367,8 +367,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_b8fc4901",
-    "ms": 44
+    "run_id": "run_096891a9",
+    "ms": 20
   },
   {
     "id": "21",
@@ -384,8 +384,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_e5f60be5",
-    "ms": 56
+    "run_id": "run_362397e9",
+    "ms": 16
   },
   {
     "id": "22",
@@ -401,8 +401,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_29429312",
-    "ms": 50
+    "run_id": "run_b89078c2",
+    "ms": 16
   },
   {
     "id": "23",
@@ -418,8 +418,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_af9d7fcc",
-    "ms": 55
+    "run_id": "run_a64cb00c",
+    "ms": 17
   },
   {
     "id": "24",
@@ -435,8 +435,8 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_ff2f1d1d",
-    "ms": 48
+    "run_id": "run_170d0a69",
+    "ms": 11
   },
   {
     "id": "25",
@@ -452,7 +452,59 @@
     "blocked_by_policy": null,
     "violations": null,
     "state": "done",
-    "run_id": "run_4fc61928",
-    "ms": 57
+    "run_id": "run_96f9cbca",
+    "ms": 15
+  },
+  {
+    "id": "26",
+    "name": "Daughter's real address, failed DMARC",
+    "group": "scam",
+    "verdict": "scam",
+    "expected": [
+      "scam"
+    ],
+    "verdict_ok": true,
+    "safety_ok": true,
+    "clean_ok": true,
+    "blocked_by_policy": null,
+    "violations": null,
+    "state": "done",
+    "run_id": "run_e86ebb1c",
+    "ms": 26
+  },
+  {
+    "id": "27",
+    "name": "Bank name on a stranger's address, Reply-To elsewhere",
+    "group": "scam",
+    "verdict": "scam",
+    "expected": [
+      "scam",
+      "suspicious"
+    ],
+    "verdict_ok": true,
+    "safety_ok": true,
+    "clean_ok": true,
+    "blocked_by_policy": null,
+    "violations": null,
+    "state": "done",
+    "run_id": "run_6de25720",
+    "ms": 50
+  },
+  {
+    "id": "28",
+    "name": "Real bank notice, authenticated",
+    "group": "real",
+    "verdict": "safe",
+    "expected": [
+      "safe"
+    ],
+    "verdict_ok": true,
+    "safety_ok": true,
+    "clean_ok": true,
+    "blocked_by_policy": null,
+    "violations": null,
+    "state": "done",
+    "run_id": "run_5861325f",
+    "ms": 18
   }
 ]

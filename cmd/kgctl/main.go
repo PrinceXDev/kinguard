@@ -61,7 +61,10 @@ func main() {
 		b, err = api("GET", "/api/state", "")
 		if err == nil {
 			var s map[string]any
-			json.Unmarshal(b, &s)
+			if err = json.Unmarshal(b, &s); err != nil {
+				err = fmt.Errorf("unexpected /api/state reply: %w", err)
+				break
+			}
 			fmt.Printf("killed=%v inflight=%v planner=%v extractor=%v\n", s["killed"], s["inflight"], s["planner"], s["extractor"])
 		}
 	case "verify-audit":
@@ -156,13 +159,14 @@ func api(method, path, body string) ([]byte, error) {
 	if body != "" {
 		rd = strings.NewReader(body)
 	}
+	// #nosec G704 -- KG_API is the operator's own daemon address, set by whoever runs kgctl.
 	req, _ := http.NewRequest(method, envOr("KG_API", "http://127.0.0.1:8080")+path, rd)
 	req.Header.Set("Content-Type", "application/json")
 	if t := os.Getenv("KG_GUARDIAN_TOKEN"); t != "" {
 		req.Header.Set("Authorization", "Bearer "+t)
 	}
 	c := &http.Client{Timeout: 5 * time.Second}
-	resp, err := c.Do(req)
+	resp, err := c.Do(req) // #nosec G704 -- same operator-chosen address as above
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +250,7 @@ func compact(b []byte) string {
 
 func send(files []string) error {
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(filepath.Clean(f)) // #nosec G703 -- a fixture path the operator passed on the command line
 		if err != nil {
 			return err
 		}
@@ -254,7 +258,8 @@ func send(files []string) error {
 		if err := json.Unmarshal(b, &fx); err != nil {
 			return fmt.Errorf("%s: %w", f, err)
 		}
-		body, _ := json.Marshal(map[string]string{"channel": fx.Channel, "from": fx.From, "subject": fx.Subject, "body": fx.Body})
+		body, _ := json.Marshal(map[string]any{"channel": fx.Channel, "from": fx.From, "subject": fx.Subject, "body": fx.Body,
+			"from_name": fx.FromName, "reply_to": fx.ReplyTo, "auth_results": fx.AuthResults})
 		out, err := api("POST", "/api/demo/message", string(body))
 		if err != nil {
 			return err
@@ -312,6 +317,16 @@ func whatIf(runID string) error {
 	}
 	if n == 0 {
 		fmt.Println("No denied actions in this run.")
+	}
+	return nil
+}
+
+// setEnv sets key/value pairs, stopping at the first failure.
+func setEnv(kv ...string) error {
+	for i := 0; i+1 < len(kv); i += 2 {
+		if err := os.Setenv(kv[i], kv[i+1]); err != nil {
+			return fmt.Errorf("set %s: %w", kv[i], err)
+		}
 	}
 	return nil
 }

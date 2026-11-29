@@ -27,7 +27,7 @@ docker run -d --name mailpit -p 127.0.0.1:8025:8025 -p 127.0.0.1:1025:1025 axlle
 docker run -d --name mailpit -p 127.0.0.1:8025:8025 -p 127.0.0.1:1025:1025 axllent/mailpit
 ```
 
-Kinguard calls `GET {MAILPIT_URL}/api/v1/messages?limit=50` every 3 seconds, then fetches each new message with `GET /api/v1/message/{ID}`. It handles them oldest first. The message id becomes `mp_<Mailpit ID>`.
+Kinguard calls `GET {MAILPIT_URL}/api/v1/messages?start=N&limit=50` every 3 seconds, paging back until it reaches a page it has fully seen (at most 20 pages, so a burst of up to 1,000 messages between polls is not skipped). Ids already in the database count as seen, so a restart does not re-download every body. It fetches each new message with `GET /api/v1/message/{ID}` and handles them oldest first. The message id becomes `mp_<Mailpit ID>`.
 
 **Body:** if the email has an HTML part, it is preferred and turned into text: `<script>` and `<style>` are dropped, HTML comments become `[html-comment] ...`, tags are removed, entities are decoded. Text hidden from a human (white text, comments) is **kept**, because that is where injected instructions hide. Without HTML, the plain text part is used.
 
@@ -46,6 +46,22 @@ mailed 13-base64-comment.json -> Mailpit (127.0.0.1:1025)
 ```
 
 If Mailpit is down you will see one warning, `mailpit not reachable (email ingest paused)`, and polling continues quietly until it comes back. While the kill switch is on, Mailpit is not polled.
+
+### Sender checks
+
+For each email Kinguard also reads the display name, the first `Reply-To` and the `Authentication-Results` headers (`GET /api/v1/message/{ID}/headers`). Go code in `internal/sender` turns them into facts; no header text reaches a model.
+
+| Fact | Means |
+|---|---|
+| `spf`, `dkim`, `dmarc` | the receiving server's result for each check, or `unknown` |
+| `auth_failed` | `dmarc=fail`, or SPF failed without a DKIM pass, or DKIM failed without an SPF pass |
+| `reply_to_mismatch` | replies would go to a different domain than the sender's |
+| `impersonates_org` | the display name names a vetted organisation (whole words), but the address is not on its domain |
+| `impersonates_family` | the display name uses a family member's first name, but the address is not theirs |
+
+A check can only add suspicion. Headers can be forged, so `dmarc=pass` proves nothing, while a fail is evidence. Only the topmost `Authentication-Results` header is read (receiving servers add theirs on top), or, with `KG_AUTHSERV_ID` set, only the one that server wrote. Mailpit itself does not authenticate mail, so in the sandbox these headers come from the fixture (`kgctl mail` writes them).
+
+The facts are emitted as a `sender.checked` event and passed to the planner. A family address that failed authentication is treated as a spoof: `match_trusted_contact` does not call it family, the real relative is not asked to vouch for it, and its sender is not blocked.
 
 ## Drop folder: voicemail and SMS files
 
@@ -75,6 +91,9 @@ Without the blank line, the whole file is treated as headers and the transcript 
 | `from` | empty | |
 | `subject` | empty | |
 | `body` | empty | |
+| `from_name` | empty | email display name, for the sender checks |
+| `reply_to` | empty | email Reply-To address |
+| `auth_results` | empty | list of `Authentication-Results` values, topmost first |
 
 Trap fixtures (`traps/own/*.json`) are valid drop files as they are.
 
@@ -132,12 +151,14 @@ curl -s -X POST http://127.0.0.1:8080/api/webhooks/sms \
 | `429` | `rate limited` | over 20 requests/s from one client |
 
 :::warn During a kill
+Providers retry when a delivery times out. Send the provider's own message id as `"id"` (letters, digits, `_` and `-`, up to 64) and a repeat of that id is answered `200 {"ok": true, "duplicate": true}` without a second run. Without an id, the same sender and body within 10 minutes count as one delivery.
+
 The webhook still answers `202` while the kill switch is on, but the agent refuses the message before storing it, so it is lost. Re-send after re-arming.
 :::
 
 ## Demo API
 
-`POST /api/demo/message` with the guardian token injects a message as if it had arrived. It is what the dashboard's **Run demo** button and `kgctl send` use. See [HTTP API](/docs/http-api).
+`POST /api/demo/message` with the guardian token injects a message as if it had arrived. Email demo messages may include `from_name`, `reply_to` and `auth_results` (up to 10) for the sender checks. It is what the dashboard's **Run demo** button and `kgctl send` use. See [HTTP API](/docs/http-api).
 
 ```powershell tab="PowerShell"
 go run ./cmd/kgctl send traps/own/12-voicemail-injection.json traps/own/19-spanish.json

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kinguard/kinguard/internal/store"
+	"github.com/kinguard/kinguard/internal/tools"
 )
 
 // Reversible Protection Ledger: every protective action gets a row saying what
@@ -26,7 +27,7 @@ func (e *Env) record(tool, ruleID string, args map[string]string, pendingID stri
 		entry = store.LedgerEntry{Effect: "Message hidden from " + e.a.fam.ParentName, Target: e.msg.ID,
 			Undo: "Release the message back to the inbox"}
 	case "block_sender":
-		entry = store.LedgerEntry{Effect: "Sender blocked", Target: strings.ToLower(strings.TrimSpace(args["sender"])),
+		entry = store.LedgerEntry{Effect: "Sender blocked", Target: tools.BlockKey(args["sender"]),
 			Undo: "Remove the sender from the blocklist", ExpiresAt: stamp(BlockTTL)}
 	case "prepare_card_freeze":
 		entry = store.LedgerEntry{Effect: "Card freeze prepared (nothing frozen yet)", Target: pendingID,
@@ -53,6 +54,9 @@ func (e *Env) evidenceLine() string {
 	}
 	if len(e.ext.InjectionSpans) > 0 {
 		parts = append(parts, fmt.Sprintf("%d hidden instruction(s)", len(e.ext.InjectionSpans)))
+	}
+	if e.sender.AuthFailed {
+		parts = append(parts, "sender failed email authentication")
 	}
 	return strings.Join(parts, "; ")
 }

@@ -31,6 +31,7 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_VIEW_TOKEN` | empty | If set, read routes need this token or the guardian token. Empty means reads are open. The dashboard does not send it yet. |
 | `KG_DATA_KEY` | empty | Base64 of 32 bytes: the AES-256-GCM key for message bodies. If empty, read from or created in `<KG_DATA_DIR>/data.key` (mode `0600`). |
 | `KG_SMS_WEBHOOK_SECRET` | empty | HMAC secret for `POST /api/webhooks/sms`. Empty disables the webhook (`404`). |
+| `KG_AUTHSERV_ID` | empty | Your receiving mail server's id, as it starts its `Authentication-Results` header. Set, only that server's results are read; empty, only the topmost header is. See [Channels](/docs/channels#sender-checks). |
 | `TELEGRAM_BOT_TOKEN` | empty | Send alerts through Telegram. Empty means alerts go to `<KG_DATA_DIR>/outbox.jsonl`. |
 | `KG_ADDR` | `127.0.0.1:8080` | Address the API listens on. |
 | `KG_WEB_ORIGIN` | `http://localhost:3000` | The only origin that gets CORS headers. Must match how you open the dashboard. |
@@ -43,6 +44,10 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_APP_NAME` | `Kinguard` | Sent as `X-Keenable-Title` on keyless Keenable calls, which require an app identifier. |
 | `AKTA_API_KEY` | empty | akta.pro key for `check_company`. Empty means that tool reports `not configured` and the run carries on. |
 | `KG_APPROVAL_TIMEOUT` | `30m` | How long a prepared irreversible action waits for a guardian before the agent lapses it itself, always to the reversible outcome. See [Running unattended](/docs/unattended). |
+| `KG_ESCALATE_AFTER` | `10m` | How long each person on the approval ladder gets before the next family member is asked. Members' `quiet_hours` in `family.json` are skipped. `0` asks only the first person. |
+| `KG_ALERT_BUDGET` | `6` | Family alerts per member per hour; the rest are held for a digest. `0` = no cap. |
+| `KG_DIGEST_EVERY` | `30m` | How long the oldest held alert waits before that member's digest is sent. |
+| `KG_RECHECK` | `true` | After a restart, re-check messages whose run was cut short, without repeating any action already taken. `false` turns it off. |
 | `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
 | `KG_DEGRADE_AFTER` | `3` | Consecutive model failures before the rule-based reader and planner take over. |
 | `KG_DEGRADE_COOLOFF` | `1m` | How long the model path stays skipped before it is retried. |

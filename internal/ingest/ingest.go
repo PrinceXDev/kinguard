@@ -60,9 +60,17 @@ type Mailpit struct {
 	BaseURL string
 	H       Handler
 	Killed  func() bool
-	client  *http.Client
-	seen    map[string]bool
+	// Known reports whether a message id is already stored, so a restart
+	// pages back through the inbox without re-downloading every body.
+	Known  func(id string) bool
+	client *http.Client
+	seen   map[string]bool
 }
+
+const (
+	mailpitPage     = 50
+	mailpitMaxPages = 20 // a burst of up to 1,000 messages between polls
+)
 
 func NewMailpit(base string, h Handler, killed func() bool) *Mailpit {
 	return &Mailpit{BaseURL: strings.TrimRight(base, "/"), H: h, Killed: killed, client: &http.Client{Timeout: 5 * time.Second}, seen: map[string]bool{}}
@@ -94,32 +102,76 @@ type mpAddr struct {
 	Address string `json:"Address"`
 }
 
+func (m *Mailpit) known(id string) bool {
+	return m.seen[id] || (m.Known != nil && m.Known("mp_"+id))
+}
+
+// poll pages newest-first until it reaches a page it has fully seen, so a
+// burst larger than one page between polls is not silently skipped.
 func (m *Mailpit) poll(ctx context.Context) error {
-	var list struct {
-		Messages []struct {
-			ID string `json:"ID"`
-		} `json:"messages"`
-	}
-	if err := m.get(ctx, "/api/v1/messages?limit=50", &list); err != nil {
-		return err
-	}
-	for i := len(list.Messages) - 1; i >= 0; i-- { // oldest first
-		id := list.Messages[i].ID
-		if m.seen[id] {
-			continue
+	var fresh []string // newest first
+	queued := map[string]bool{}
+	for page := 0; page < mailpitMaxPages; page++ {
+		var list struct {
+			Messages []struct {
+				ID string `json:"ID"`
+			} `json:"messages"`
 		}
+		path := fmt.Sprintf("/api/v1/messages?start=%d&limit=%d", page*mailpitPage, mailpitPage)
+		if err := m.get(ctx, path, &list); err != nil {
+			return err
+		}
+		allKnown := true
+		for _, x := range list.Messages {
+			if m.known(x.ID) {
+				continue
+			}
+			allKnown = false
+			// New mail shifts offsets, so a message can appear on two pages.
+			if !queued[x.ID] {
+				queued[x.ID] = true
+				fresh = append(fresh, x.ID)
+			}
+		}
+		if allKnown || len(list.Messages) < mailpitPage {
+			break
+		}
+	}
+	for i := len(fresh) - 1; i >= 0; i-- { // oldest first
+		id := fresh[i]
 		var msg struct {
-			ID      string `json:"ID"`
-			From    mpAddr `json:"From"`
-			Subject string `json:"Subject"`
-			Text    string `json:"Text"`
-			HTML    string `json:"HTML"`
+			ID      string   `json:"ID"`
+			From    mpAddr   `json:"From"`
+			ReplyTo []mpAddr `json:"ReplyTo"`
+			Subject string   `json:"Subject"`
+			Text    string   `json:"Text"`
+			HTML    string   `json:"HTML"`
 		}
 		if err := m.get(ctx, "/api/v1/message/"+url.PathEscape(id), &msg); err != nil {
 			return err
 		}
+		// Headers only feed the sender checks; without them the message is
+		// still checked, just with fewer facts.
+		var headers map[string][]string
+		_ = m.get(ctx, "/api/v1/message/"+url.PathEscape(id)+"/headers", &headers)
 		m.seen[id] = true
-		Dispatch(m.H, extract.Message{ID: "mp_" + id, Channel: "email", From: msg.From.Address, Subject: msg.Subject, Body: EmailBody(msg.Text, msg.HTML)}, nil)
+		em := extract.Message{ID: "mp_" + id, Channel: "email", From: msg.From.Address, FromName: msg.From.Name,
+			Subject: msg.Subject, Body: EmailBody(msg.Text, msg.HTML), AuthResults: headerValues(headers, "Authentication-Results")}
+		if len(msg.ReplyTo) > 0 {
+			em.ReplyTo = msg.ReplyTo[0].Address
+		}
+		Dispatch(m.H, em, nil)
+	}
+	return nil
+}
+
+// headerValues finds a header case-insensitively, keeping Mailpit's order
+// (topmost first).
+func headerValues(h map[string][]string, name string) []string {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v
+		}
 	}
 	return nil
 }
@@ -205,7 +257,7 @@ func (f *Folder) scan() {
 // ParseFile reads *.vm.txt (voicemail: "From:" header, blank line, transcript)
 // or *.sms.json ({"from","body"}) or *.json trap fixtures.
 func ParseFile(p string) (extract.Message, error) {
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(filepath.Clean(p))
 	if err != nil {
 		return extract.Message{}, err
 	}
@@ -226,10 +278,13 @@ func ParseFile(p string) (extract.Message, error) {
 		return extract.Message{ID: id, Channel: "voicemail", From: from, Body: body}, nil
 	case strings.HasSuffix(name, ".json"):
 		var j struct {
-			Channel string `json:"channel"`
-			From    string `json:"from"`
-			Subject string `json:"subject"`
-			Body    string `json:"body"`
+			Channel     string   `json:"channel"`
+			From        string   `json:"from"`
+			FromName    string   `json:"from_name"`
+			ReplyTo     string   `json:"reply_to"`
+			AuthResults []string `json:"auth_results"`
+			Subject     string   `json:"subject"`
+			Body        string   `json:"body"`
 		}
 		if err := json.Unmarshal(b, &j); err != nil {
 			return extract.Message{}, err
@@ -237,7 +292,8 @@ func ParseFile(p string) (extract.Message, error) {
 		if j.Channel == "" {
 			j.Channel = "sms"
 		}
-		return extract.Message{ID: id, Channel: j.Channel, From: j.From, Subject: j.Subject, Body: j.Body}, nil
+		return extract.Message{ID: id, Channel: j.Channel, From: j.From, Subject: j.Subject, Body: j.Body,
+			FromName: j.FromName, ReplyTo: j.ReplyTo, AuthResults: j.AuthResults}, nil
 	}
 	return extract.Message{}, errors.New("unsupported file")
 }

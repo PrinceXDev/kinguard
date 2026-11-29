@@ -706,8 +706,8 @@ the number is NOT published on chase.com  (878ms)
               ["Transcripts, not audio", "Voicemail is read as text. There is no voice-clone detection from audio."],
               ["The bank is a mock", "A real card freeze needs a bank partner. The official-contacts list is hand-maintained."],
               ["The family file is the root of trust", "If the guardian's config is wrong, the agent trusts it. Guardian auth is a shared token, not passkeys yet."],
-              ["Blocks are recorded, not yet enforced", "block_sender writes the sender to a local list, but new mail is not checked against it yet. Quarantine marks the message in Kinguard, not in the mailbox."],
-              ["Approvals have no reject or expiry", "A prepared freeze waits until a guardian approves it or the kill switch rolls it back."],
+              ["Quarantine stays inside Kinguard", "quarantine_message marks the message in Kinguard's database; the real inbox is unchanged. A blocked sender's next message is closed on arrival without a model call."],
+              ["Sender checks need a real mail server", "SPF/DKIM/DMARC results only ever lower trust, and an exact family address with no Authentication-Results header is still treated as family."],
             ].map(([t, d]) => (
               <div key={t} className="rounded-2xl border border-dashed border-white/[0.12] p-5">
                 <div className="text-[15px] font-semibold">{t}</div>

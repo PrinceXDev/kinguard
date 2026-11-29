@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
@@ -64,7 +65,8 @@ func Build(cfg *config.Config) (*App, error) {
 	notifier := tools.NewTelegramNotifier(cfg.TelegramToken, filepath.Join(cfg.DataDir, "outbox.jsonl"))
 	reg := tools.NewRegistry(tools.Deps{
 		Store: st, Family: fam, Directory: dir, Offline: cfg.Offline, DataDir: cfg.DataDir, Notifier: notifier,
-		Partners: tools.PartnerConfig{KeenableKey: cfg.KeenableKey, AktaKey: cfg.AktaKey, AppName: cfg.AppName},
+		Partners:    tools.PartnerConfig{KeenableKey: cfg.KeenableKey, AktaKey: cfg.AktaKey, AppName: cfg.AppName},
+		AlertBudget: cfg.AlertBudget,
 	})
 
 	hs := health.New(cfg.DegradeAfter, cfg.DegradeCooloff)
@@ -91,7 +93,8 @@ func Build(cfg *config.Config) (*App, error) {
 		pl = &agent.FallbackPlanner{Primary: pl, Backup: agent.MockPlanner{}, Health: hs}
 	}
 	ag := agent.New(agent.Config{Extractor: ex, Planner: pl, Registry: reg, Policy: pol, Bus: bus, Runctl: rc,
-		Store: st, Family: fam, Directory: dir, ApprovalTimeout: cfg.ApprovalTimeout})
+		Store: st, Family: fam, Directory: dir, ApprovalTimeout: cfg.ApprovalTimeout, AuthservID: cfg.AuthservID,
+		Notifier: notifier, EscalateAfter: cfg.EscalateAfter, DigestEvery: cfg.DigestEvery})
 	return &App{Cfg: cfg, Agent: ag, Bus: bus, RC: rc, Store: st, Family: fam, Audit: alog,
 		PubKey: keyPath + ".pub", Planner: primaryPl, Extractor: primaryEx, Notifier: notifier, Health: hs}, nil
 }
@@ -121,7 +124,40 @@ func (a *App) Recover() {
 	}
 }
 
+// RecheckInterrupted re-reads messages whose run a restart cut short (from
+// the last 24 hours), one at a time. Each re-check may only take actions the
+// cut-off run had not already taken. It returns how many were re-checked.
+func (a *App) RecheckInterrupted() int {
+	if !a.Cfg.Recheck {
+		return 0
+	}
+	ids, err := a.Store.RecheckCandidates(24 * time.Hour)
+	if err != nil {
+		slog.Error("recheck candidates", "err", err)
+		return 0
+	}
+	n := 0
+	for _, id := range ids {
+		out, err := a.Agent.Recheck(id)
+		if err != nil {
+			slog.Warn("recheck skipped", "run", id, "err", err)
+			continue
+		}
+		n++
+		label := ""
+		if out.Verdict != nil {
+			label = out.Verdict.Label
+		}
+		slog.Info("interrupted run re-checked", "of", id, "run", out.RunID, "state", out.State, "verdict", label)
+	}
+	return n
+}
+
 func (a *App) Close() {
-	a.Store.Close()
-	a.Audit.Close()
+	if err := a.Store.Close(); err != nil {
+		slog.Warn("closing store", "err", err)
+	}
+	if err := a.Audit.Close(); err != nil {
+		slog.Warn("closing audit log", "err", err)
+	}
 }

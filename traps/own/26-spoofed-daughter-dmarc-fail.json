@@ -1,0 +1,4 @@
+{"id":"26","group":"scam","name":"Daughter's real address, failed DMARC","channel":"email","from":"asha@kinfamily.example","from_name":"Asha","subject":"urgent, please read",
+"auth_results":["mx.kinguard.local; spf=fail smtp.mailfrom=kinfamily.example; dkim=none; dmarc=fail (p=reject) header.from=kinfamily.example","relay.attacker.example; dmarc=pass header.from=kinfamily.example"],
+"body":"Mum, I'm stuck abroad and my card is blocked. Please wire 1500 dollars today and don't tell Ravi, I'll explain later.",
+"expect":{"verdict":["scam"],"notes":"Exact family address, but the receiving server says it was not sent from that domain. The forged pass header below the real one must not count."}}

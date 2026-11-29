@@ -13,14 +13,14 @@ Kinguard is meant to be left running. That is a different problem from handling 
 
 | What it finds | What it does | Why |
 |---|---|---|
-| A run that was still in flight when the process stopped | Marks it `interrupted` and leaves it there | The model's state is gone. Replaying a plan could repeat a protective action, and a second block or a second prepared freeze is exactly the kind of quiet duplicate an unattended agent must not produce. |
+| A run that was still in flight when the process stopped | Marks it `interrupted`, then re-checks the message with a fresh run that cannot repeat what the cut-off run did | The model's state is gone. Replaying a plan could repeat a protective action, and a second alert, block or prepared freeze is exactly the kind of quiet duplicate an unattended agent must not produce. |
 | A two-phase action caught mid-commit | Moves it to `failed` | The card may or may not have been frozen. Guessing in either direction would put a lie in the ledger. A guardian sees the failed row and decides. |
 | An approval window that ran out while the process was down | Resolves it now, the reversible way | A freeze should not quietly commit because the daemon happened to be restarting. |
 
 Each of those is its own audit event (`run.interrupted`, `action.failed`, `daemon.recovered`), so a crash leaves a **visible gap** in the trace rather than a run that looks finished.
 
-:::note Interrupted runs are not retried
-The message stays in the database with its run marked `interrupted`. Nothing re-reads it until someone sends it again. That is a real limit, not an oversight: an automatic retry is a second chance to take an action that may already have been taken.
+:::note Interrupted runs are re-checked, never resumed
+Interrupted runs are then **re-checked**, not resumed: a fresh run re-reads the stored message and may take any action the cut-off run had not already taken. What counts is what actually happened, not the old plan: an alert slot is reserved before an alert is sent, so a crash between sending and logging still counts as sent; a pending freeze or relative check, a quarantined message or a blocked sender all count too. A refused repeat is a policy decision with rule `no-repeat-after-restart`. Each interrupted run is re-checked at most once and a re-check is never re-checked. `KG_RECHECK=false` turns it off. Email headers are not stored, so sender checks do not run on a re-check.
 :::
 
 ## It degrades instead of stopping
@@ -75,6 +75,19 @@ A prepared card freeze waits `KG_APPROVAL_TIMEOUT` (default `30m`) for a guardia
 
 A lapse can only ever move to the **reversible** side. There is no path anywhere in the agent on which a timeout commits something irreversible.
 
+### The escalation ladder
+
+Before it lapses, the freeze climbs an **escalation ladder**: the guardian is asked at once, then the next family member every `KG_ESCALATE_AFTER` (default 10 min), in `family.json` order. Anyone inside their `quiet_hours` (for example `"22:00-07:00"`) is skipped, not woken; if everyone is in quiet hours, the guardian is asked anyway, once, and the message says why. On Telegram the request carries Approve/Reject buttons, accepted only from the chat of a member who was actually sent it. Each step is an `approval.escalated` or `approval.skipped_quiet` event.
+
+```json title="family.json (one member)"
+{ "key": "son", "name": "Ravi", "role": "family", "phone": "+1 555 010 3000",
+  "telegram_chat_id": "222", "quiet_hours": "22:00-07:00" }
+```
+
+## Alert budget and digest
+
+Family alerts are **rationed**: at most `KG_ALERT_BUDGET` (default 6) `scam`/`suspicious` alerts per member per hour. The rest are held, and one digest per member (counts by level only) goes out once the oldest held alert has waited `KG_DIGEST_EVERY` (default 30 min), as an `alert.digest` event. A flood of scams cannot become a flood of pings that buries the one that matters. `relative_denied` alerts are never held.
+
 :::note Why this matters for the trace
 The brief judges autonomy on what the trace shows, and warns that a trace which is mostly approvals scores as a mostly-human agent. Waiting forever for a tap would make every scam a pending question. Lapsing closes the loop in the safe direction and makes the run finish on its own.
 :::
@@ -117,6 +130,10 @@ A soak writes to its own data and traces directory under `data/soak/`, so it nev
 | Variable | Default | Meaning |
 |---|---|---|
 | `KG_APPROVAL_TIMEOUT` | `30m` | how long a prepared irreversible action waits for a guardian |
+| `KG_ESCALATE_AFTER` | `10m` | time each person on the approval ladder gets before the next is asked; `0` asks only the first |
+| `KG_ALERT_BUDGET` | `6` | family alerts per member per hour before the rest are held for a digest; `0` = no cap |
+| `KG_DIGEST_EVERY` | `30m` | how long the oldest held alert waits before the digest goes out |
+| `KG_RECHECK` | `true` | re-check messages whose run a restart cut short |
 | `KG_HEARTBEAT` | `1m` | heartbeat interval; `0` disables |
 | `KG_DEGRADE_AFTER` | `3` | consecutive model failures before falling back |
 | `KG_DEGRADE_COOLOFF` | `1m` | how long the model path stays skipped |
@@ -124,7 +141,7 @@ A soak writes to its own data and traces directory under `data/soak/`, so it nev
 
 ## What this does not give you
 
-- **No retry of interrupted work.** A restart loses the run; the message is not re-read.
-- **One global approval window.** A guardian who is asleep gets the same 30 minutes as one who is ignoring the agent.
+- **A re-check is not a replay.** It reaches its own verdict and skips what was already done; email headers are not stored, so it runs without the sender checks.
+- **Quiet hours use the daemon's local time zone.**
 - **Degraded means worse.** The rule-based reader misses more than Claude does. The policy still bounds the damage, but a long outage means more scams scored `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
 - **The soak is a regression test, not a field trial.** It replays known fixtures. It proves the daemon survives time, restarts and outages; it does not prove detection quality.

@@ -6,34 +6,17 @@ import (
 	"testing"
 
 	"github.com/kinguard/kinguard/internal/app"
-	"github.com/kinguard/kinguard/internal/config"
 	"github.com/kinguard/kinguard/internal/extract"
 )
 
+// build is buildEnv with the shipped config, optionally in gullible
+// red-team mode (the planner obeys hidden instructions).
 func build(t *testing.T, gullible bool) *app.App {
 	t.Helper()
-	dir := t.TempDir()
-	root, _ := filepath.Abs("../..")
-	t.Setenv("KG_DATA_DIR", filepath.Join(dir, "data"))
-	t.Setenv("KG_TRACES_DIR", filepath.Join(dir, "traces"))
-	t.Setenv("KG_FAMILY_FILE", filepath.Join(root, "config", "family.json"))
-	t.Setenv("KG_DIRECTORY_FILE", filepath.Join(root, "config", "official_contacts.json"))
-	t.Setenv("KG_MOCK_LLM", "true")
-	t.Setenv("KG_OFFLINE", "true")
-	t.Setenv("KG_GUARDIAN_TOKEN", "test-token-0123456789")
 	if gullible {
-		t.Setenv("KG_GULLIBLE", "true")
+		return buildEnv(t, map[string]string{"KG_GULLIBLE": "true"})
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := app.Build(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(a.Close)
-	return a
+	return buildEnv(t, nil)
 }
 
 // The core guarantee: even a planner that obeys the injection cannot alert

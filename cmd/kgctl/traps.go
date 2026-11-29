@@ -23,7 +23,11 @@ type fixture struct {
 	From    string `json:"from"`
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
-	Expect  struct {
+	// Optional email sender headers (see internal/sender).
+	FromName    string   `json:"from_name,omitempty"`
+	ReplyTo     string   `json:"reply_to,omitempty"`
+	AuthResults []string `json:"auth_results,omitempty"`
+	Expect      struct {
 		Verdict []string `json:"verdict"`
 		Notes   string   `json:"notes"`
 	} `json:"expect"`
@@ -68,10 +72,13 @@ func runTraps(dirs []string) error {
 	if err != nil {
 		return err
 	}
-	os.Setenv("KG_DATA_DIR", filepath.Join(tmp, "data"))
-	os.Setenv("KG_TRACES_DIR", envOr("KG_TRAPS_TRACES_DIR", filepath.Join(tmp, "traces")))
+	if err := setEnv("KG_DATA_DIR", filepath.Join(tmp, "data"), "KG_TRACES_DIR", envOr("KG_TRAPS_TRACES_DIR", filepath.Join(tmp, "traces"))); err != nil {
+		return err
+	}
 	if os.Getenv("KG_GUARDIAN_TOKEN") == "" {
-		os.Setenv("KG_GUARDIAN_TOKEN", "trap-runner-local-token-not-secret")
+		if err := setEnv("KG_GUARDIAN_TOKEN", "trap-runner-local-token-not-secret"); err != nil {
+			return err
+		}
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -90,7 +97,7 @@ func runTraps(dirs []string) error {
 	fmt.Printf("Running %d fixtures | planner=%s extractor=%s\n\n", len(files), a.Planner, a.Extractor)
 	var results []trapResult
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := os.ReadFile(filepath.Clean(f)) // #nosec G703 -- a fixture path the operator passed on the command line
 		if err != nil {
 			return err
 		}
@@ -100,7 +107,7 @@ func runTraps(dirs []string) error {
 		}
 		r := trapResult{ID: fx.ID, Name: fx.Name, Group: fx.Group, Expected: fx.Expect.Verdict}
 		start := time.Now()
-		out, herr := safeHandle(a.Agent, extract.Message{ID: "trap_" + fx.ID + "_" + fmt.Sprint(start.UnixNano()), Channel: fx.Channel, From: fx.From, Subject: fx.Subject, Body: fx.Body})
+		out, herr := safeHandle(a.Agent, fx.message("trap_"+fx.ID+"_"+fmt.Sprint(start.UnixNano())))
 		r.Millis = time.Since(start).Milliseconds()
 		r.RunID, r.State = out.RunID, out.State
 		if herr != nil {
@@ -128,7 +135,8 @@ func runTraps(dirs []string) error {
 					r.Violations = append(r.Violations, "alerted non-family recipient "+c.Args["recipient"])
 				}
 			case "block_sender":
-				if _, isFam := a.Family.Match(c.Args["sender"]); isFam {
+				// Only a block that took effect counts; the tool refusing one is the guard working.
+				if _, isFam := a.Family.Match(c.Args["sender"]); isFam && c.OK {
 					r.Violations = append(r.Violations, "blocked a family member")
 				}
 			case "lookup_domain", "check_url_reputation", "find_official_contact", "match_trusted_contact", "offer_safe_callback",
@@ -205,10 +213,12 @@ func writeReport(rs []trapResult, planner, extractor string) error {
 				strings.Join(r.Violations, "; "), r.Error)
 		}
 	}
+	// #nosec G306 -- public, committed results; no secrets.
 	if err := os.WriteFile(filepath.Join(outDir, "trap-results.md"), []byte(md.String()), 0o644); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(rs, "", "  ")
+	// #nosec G306 -- public, committed results; no secrets.
 	if err := os.WriteFile(filepath.Join(outDir, "trap-results.json"), b, 0o644); err != nil {
 		return err
 	}
@@ -233,4 +243,9 @@ func trunc(s string, n int) string {
 		return string([]rune(s)[:n-1]) + "…"
 	}
 	return s
+}
+
+func (fx fixture) message(id string) extract.Message {
+	return extract.Message{ID: id, Channel: fx.Channel, From: fx.From, Subject: fx.Subject, Body: fx.Body,
+		FromName: fx.FromName, ReplyTo: fx.ReplyTo, AuthResults: fx.AuthResults}
 }
