@@ -121,7 +121,13 @@ export default function EvidenceBoard({ run, pending, parentName, onNeedToken, o
                 Freeze card <span className="font-mono text-xs text-muted">{p.action_id}</span>
                 <div className="font-mono text-xs" style={{ color: p.status === "committed" ? "var(--green)" : p.status === "rolled_back" ? "var(--red)" : "var(--amber)" }}>
                   {p.status.replace("_", " ")}
+                  {p.name && ` · approved by ${p.name}`}
                 </div>
+                {p.signed && (
+                  <span title="This approval carries the person's passkey signature over this exact freeze. Check it under Who can approve → Verify signatures." className="mt-1 inline-block rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] tracking-widest text-emerald-300">
+                    ✓ SIGNED BY {p.name?.toUpperCase()}
+                  </span>
+                )}
               </div>
               {p.status === "prepared" && (
                 <button onClick={() => approve(p.action_id)} className="rounded-lg bg-amber-400 px-3 py-1.5 text-sm font-semibold text-black hover:bg-amber-300">

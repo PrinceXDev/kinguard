@@ -96,7 +96,7 @@ If `KG_GUARDIAN_TOKEN` is empty, it generates one for this session and prints it
 cd web; npm ci; npm run dev
 ```
 
-Open http://localhost:3000/dashboard, click **Unlock guardian**, paste the token, click **Run demo**. http://localhost:3000 is the project page, with an in-browser Scam Lab, and http://localhost:3000/docs has the full docs.
+Open http://localhost:3000/dashboard, click **Unlock**, paste the token, click **Run demo**. To give each guardian their own login, run `kgctl passkeys invite guardian` and open the link it prints: from then on approvals are signed with that person's passkey and the shared token only pulls the kill switch ([Guardian passkeys](web/content/docs/passkeys.md)). http://localhost:3000 is the project page, with an in-browser Scam Lab, and http://localhost:3000/docs has the full docs.
 
 **4. Optional: real email path through a sandbox inbox**
 
@@ -177,7 +177,7 @@ Mock mode: $0. With Claude, each message costs one Haiku 5.5 extraction plus 2â€
 - Detection can miss novel scams. The policy engine limits **damage** (no money moves, no messages to strangers), not the number of misses.
 - Voicemail is handled as transcripts. No voice-clone detection from audio.
 - The bank is a mock; a real card freeze needs a bank partner. The vetted official-contacts list is still hand-maintained, but anything it does not know now goes to a live web check (`check_official_number`, backed by Keenable), which reads one page and only ever raises suspicion.
-- The dashboard uses a bearer guardian token, not passkeys yet. The web CSP still allows inline scripts (Next bootstrap); a nonce-based CSP is planned.
+- Guardians approve with their own passkeys, and `kgctl verify-approvals` proves who signed each approval and unfreeze from the log alone. Until the first guardian enrols, the shared token still approves; after that it only pulls the kill switch. Attestation is `none` (enrolment is gated by a guardian's one-time invite instead), passkeys are tied to the dashboard's host name (changing it means enrolling again), and outside `localhost` the dashboard needs HTTPS. Reject, undo of a block or quarantine, and the other decisions use the signed-in session: attributed, but not individually signed. Only approving a freeze and unfreezing a card need a fresh tap. The web CSP still allows inline scripts (Next bootstrap); a nonce-based CSP is planned.
 - `quarantine_message` marks the message in Kinguard's database only; the Mailpit inbox is unchanged. A blocked sender's later messages are quarantined on arrival without a model call; `block_sender` refuses family, the card's bank number and official contacts, so a spoofed trusted sender is quarantined but never blocked.
 - Everything a person reads (family alerts, the parent's note, draft reports) is written from templates over enum facts. The guardian-only evidence list is still the planner's wording, cleaned of links and numbers.
 - A prepared card freeze lapses after `KG_APPROVAL_TIMEOUT` (default 30 min) unless a guardian approves it; a guardian can also reject it. A lapse is the agent deciding alone, and it only ever takes the reversible option.

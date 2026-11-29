@@ -57,6 +57,9 @@ type Agent struct {
 	// Now is the clock for the escalation ladder and digests; tests move it
 	// instead of sleeping.
 	Now func() time.Time
+	// DashboardURL is where a guardian approves with their passkey; it is
+	// named in approval requests once chat buttons can no longer approve.
+	DashboardURL string
 }
 
 type Config struct {

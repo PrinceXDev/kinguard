@@ -16,6 +16,9 @@ const (
 	PurposeRegister = "register"
 	PurposeLogin    = "login"
 	PurposeApprove  = "approve"
+	// PurposeUnfreeze: undoing a card freeze turns the card back on, which is
+	// what a scammer wants, so it is signed like an approval.
+	PurposeUnfreeze = "unfreeze"
 )
 
 var (
@@ -29,7 +32,7 @@ type Challenge struct {
 	Purpose   string
 	Member    string // register: the invited member; approve: who must sign
 	ActionID  string
-	Nonce     []byte // approve: the random part of the bound challenge
+	Nonce     []byte // approve/unfreeze: the random part of the bound challenge
 	Bytes     []byte // what the browser signs
 	InviteID  string
 	ExpiresAt time.Time
@@ -106,8 +109,8 @@ func (m *Manager) sweep(now time.Time) {
 	}
 }
 
-// NewChallenge issues a challenge. For an approval the signed bytes are
-// bound to the action; otherwise they are random.
+// NewChallenge issues a challenge. For an approval or an unfreeze the signed
+// bytes are bound to the action (or ledger row); otherwise they are random.
 func (m *Manager) NewChallenge(c Challenge) Challenge {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -115,7 +118,7 @@ func (m *Manager) NewChallenge(c Challenge) Challenge {
 	m.sweep(now)
 	c.ID = b64(random(16))
 	c.ExpiresAt = now.Add(m.ChallengeTTL)
-	if c.Purpose == PurposeApprove {
+	if c.Purpose == PurposeApprove || c.Purpose == PurposeUnfreeze {
 		c.Nonce = random(32)
 		c.Bytes = ApprovalChallenge(c.Nonce, c.ActionID, c.Purpose)
 	} else {

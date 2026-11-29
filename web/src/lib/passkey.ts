@@ -112,9 +112,20 @@ export async function signIn(): Promise<SessionReply> {
   return s;
 }
 
-// approveFreeze asks for a fresh tap whose signature covers this one freeze.
-export async function approveFreeze(actionId: string): Promise<{ by: string; name: string }> {
-  const { challenge_id, options } = await guardianPost(`/api/actions/${actionId}/approve/begin`);
+// signed runs one decision that needs a fresh tap: begin issues a challenge
+// bound to this exact action, the browser signs it, then the decision posts.
+async function signed(begin: string, finish: string) {
+  const { challenge_id, options } = await guardianPost(begin);
   const credential = await assert(options);
-  return guardianPost(`/api/actions/${actionId}/approve`, { challenge_id, credential });
+  return guardianPost(finish, { challenge_id, credential });
+}
+
+// approveFreeze: the signature covers this one freeze.
+export function approveFreeze(actionId: string): Promise<{ by: string; name: string }> {
+  return signed(`/api/actions/${actionId}/approve/begin`, `/api/actions/${actionId}/approve`);
+}
+
+// unfreezeCard: switching a card back on is signed too, bound to the ledger row.
+export function unfreezeCard(ledgerId: string) {
+  return signed(`/api/ledger/${ledgerId}/undo/begin`, `/api/ledger/${ledgerId}/undo`);
 }

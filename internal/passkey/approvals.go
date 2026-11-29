@@ -14,7 +14,8 @@ import (
 // ApprovalCheck is the outcome of re-verifying one approval from the log.
 type ApprovalCheck struct {
 	Seq      int64  `json:"seq"`
-	ActionID string `json:"action_id"`
+	Decision string `json:"decision"`  // approve | unfreeze
+	ActionID string `json:"action_id"` // action id, or ledger id for an unfreeze
 	By       string `json:"by"`
 	Name     string `json:"name,omitempty"`
 	Proof    string `json:"proof"` // "passkey" | "telegram" | "shared-token" | ...
@@ -32,6 +33,8 @@ type enrolled struct {
 
 type granted struct {
 	ActionID string `json:"action_id"`
+	LedgerID string `json:"id"`   // ledger.undone
+	Tool     string `json:"tool"` // ledger.undone
 	By       string `json:"by"`
 	Name     string `json:"name"`
 	Proof    *struct {
@@ -46,10 +49,11 @@ type granted struct {
 	} `json:"proof"`
 }
 
-// CheckApprovals re-verifies every approval.granted event using only the
-// log: the public key comes from the passkey.enrolled event, the challenge is
-// recomputed from the action id and logged nonce, and the signature is
-// checked against both. Run it after `kgctl verify-audit`, which proves the
+// CheckApprovals re-verifies every signed decision using only the log: each
+// approval.granted, and each ledger.undone that unfroze a card. The public key
+// comes from the passkey.enrolled event, the challenge is recomputed from the
+// action (or ledger) id, the decision and the logged nonce, and the signature
+// is checked against both. Run it after `kgctl verify-audit`, which proves the
 // events themselves were not edited.
 func CheckApprovals(entries []audit.Entry) []ApprovalCheck {
 	keys := map[string]enrolled{}
@@ -61,12 +65,32 @@ func CheckApprovals(entries []audit.Entry) []ApprovalCheck {
 			if json.Unmarshal(e.Data, &k) == nil && k.CredID != "" {
 				keys[k.CredID] = k
 			}
-		case "approval.granted":
+		case "passkey.keys":
+			// Restated at the top of each rotated file, so a log whose older
+			// files were archived away can still check its approvals.
+			var snap struct {
+				Keys []enrolled `json:"keys"`
+			}
+			if json.Unmarshal(e.Data, &snap) == nil {
+				for _, k := range snap.Keys {
+					if _, seen := keys[k.CredID]; !seen && k.CredID != "" {
+						keys[k.CredID] = k
+					}
+				}
+			}
+		case "approval.granted", "ledger.undone":
 			var g granted
 			if json.Unmarshal(e.Data, &g) != nil {
 				continue
 			}
-			c := ApprovalCheck{Seq: e.Seq, ActionID: g.ActionID, By: g.By, Name: g.Name}
+			decision, subject := PurposeApprove, g.ActionID
+			if e.Type == "ledger.undone" {
+				if g.Tool != "card_freeze" {
+					continue // only unfreezing a card is a signed decision
+				}
+				decision, subject = PurposeUnfreeze, g.LedgerID
+			}
+			c := ApprovalCheck{Seq: e.Seq, Decision: decision, ActionID: subject, By: g.By, Name: g.Name}
 			kind, _, _ := strings.Cut(g.By, ":")
 			c.Proof = kind
 			if kind != "passkey" {
@@ -74,7 +98,7 @@ func CheckApprovals(entries []audit.Entry) []ApprovalCheck {
 				out = append(out, c)
 				continue
 			}
-			if err := checkOne(g, keys); err != nil {
+			if err := checkOne(g, subject, decision, keys); err != nil {
 				c.Problem = err.Error()
 			} else {
 				c.OK = true
@@ -85,10 +109,13 @@ func CheckApprovals(entries []audit.Entry) []ApprovalCheck {
 	return out
 }
 
-func checkOne(g granted, keys map[string]enrolled) error {
+func checkOne(g granted, subject, decision string, keys map[string]enrolled) error {
 	p := g.Proof
 	if p == nil || p.Kind != "webauthn" {
-		return fmt.Errorf("passkey approval carries no signature")
+		return fmt.Errorf("passkey decision carries no signature")
+	}
+	if p.Decision != decision {
+		return fmt.Errorf("signature is for %q, logged as %q", p.Decision, decision)
 	}
 	k, ok := keys[p.CredID]
 	if !ok {
@@ -108,7 +135,7 @@ func checkOne(g granted, keys map[string]enrolled) error {
 			return fmt.Errorf("proof is not valid base64url")
 		}
 	}
-	want := ApprovalChallenge(nonce, g.ActionID, PurposeApprove)
+	want := ApprovalChallenge(nonce, subject, decision)
 	var c clientData
 	if json.Unmarshal(cd, &c) != nil || c.Type != "webauthn.get" {
 		return fmt.Errorf("client data is not an assertion")

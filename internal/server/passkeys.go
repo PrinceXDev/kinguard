@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/kinguard/kinguard/internal/agent"
+	"github.com/kinguard/kinguard/internal/audit"
 	"github.com/kinguard/kinguard/internal/family"
 	"github.com/kinguard/kinguard/internal/passkey"
 	"github.com/kinguard/kinguard/internal/store"
@@ -520,8 +521,50 @@ func (s *Server) mayApprove(w http.ResponseWriter, a actor, actionID string) boo
 	return s.mayDecide(w, a)
 }
 
-// approveBegin issues a challenge bound to this action, so the passkey
-// signature itself says "approve <action id>".
+// signedBegin issues a challenge bound to one decision on one subject, so the
+// passkey signature itself says e.g. "approve act_123".
+func (s *Server) signedBegin(w http.ResponseWriter, a actor, purpose, subject string) {
+	c := s.Passkeys.NewChallenge(passkey.Challenge{Purpose: purpose, ActionID: subject, Member: a.Member.Key})
+	var allow []map[string]any
+	if ks, err := s.Store.ListPasskeys(a.Member.Key, false); err == nil {
+		for _, k := range ks {
+			allow = append(allow, map[string]any{"type": "public-key", "id": k.ID})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"challenge_id": c.ID, "options": map[string]any{
+		"challenge": b64(c.Bytes), "rpId": s.Cfg.PasskeyRPID, "userVerification": "required",
+		"allowCredentials": allow, "timeout": timeoutMS(s.Passkeys.ChallengeTTL),
+	}})
+}
+
+// signedProof reads the fresh assertion for a bound challenge and returns
+// the proof to log. A signed-in session is not enough for these decisions.
+func (s *Server) signedProof(w http.ResponseWriter, r *http.Request, a actor, purpose, subject string) (map[string]any, bool) {
+	var body struct {
+		ChallengeID string         `json:"challenge_id"`
+		Credential  credentialJSON `json:"credential"`
+	}
+	if !decodeSmall(w, r, &body) {
+		return nil, false
+	}
+	c, err := s.Passkeys.TakeChallenge(body.ChallengeID, purpose, subject)
+	if err != nil || c.Member != a.Member.Key {
+		jsonErr(w, http.StatusBadRequest, "this needs a fresh passkey tap for "+subject)
+		return nil, false
+	}
+	pk, asr, n, err := s.verifyAssertion(c, body.Credential, a.Member.Key)
+	if err != nil {
+		s.Bus.Emit("", "passkey.refused", map[string]any{"step": purpose, "subject": subject, "member": a.Member.Key, "reason": err.Error()})
+		jsonErr(w, http.StatusUnauthorized, err.Error())
+		return nil, false
+	}
+	return map[string]any{
+		"kind": "webauthn", "credential_id": pk.ID, "nonce": b64(c.Nonce), "decision": purpose, "subject": subject,
+		"client_data_json": b64(asr.ClientDataJSON), "authenticator_data": b64(asr.AuthData),
+		"signature": b64(asr.Signature), "sign_count": n, "rp_id": s.Cfg.PasskeyRPID,
+	}, true
+}
+
 func (s *Server) approveBegin(w http.ResponseWriter, r *http.Request) {
 	a := actorFrom(r)
 	id := chi.URLParam(r, "id")
@@ -536,17 +579,7 @@ func (s *Server) approveBegin(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusConflict, "no prepared card freeze "+id)
 		return
 	}
-	c := s.Passkeys.NewChallenge(passkey.Challenge{Purpose: passkey.PurposeApprove, ActionID: id, Member: a.Member.Key})
-	var allow []map[string]any
-	if ks, err := s.Store.ListPasskeys(a.Member.Key, false); err == nil {
-		for _, k := range ks {
-			allow = append(allow, map[string]any{"type": "public-key", "id": k.ID})
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"challenge_id": c.ID, "options": map[string]any{
-		"challenge": b64(c.Bytes), "rpId": s.Cfg.PasskeyRPID, "userVerification": "required",
-		"allowCredentials": allow, "timeout": timeoutMS(s.Passkeys.ChallengeTTL),
-	}})
+	s.signedBegin(w, a, passkey.PurposeApprove, id)
 }
 
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
@@ -557,35 +590,70 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	}
 	who := agent.Approver{By: a.ID, Name: a.name()}
 	if a.passkey() {
-		// A signed-in session is not enough for the one irreversible action:
-		// it needs a fresh tap whose signature covers this action.
-		var body struct {
-			ChallengeID string         `json:"challenge_id"`
-			Credential  credentialJSON `json:"credential"`
-		}
-		if !decodeSmall(w, r, &body) {
+		proof, ok := s.signedProof(w, r, a, passkey.PurposeApprove, id)
+		if !ok {
 			return
 		}
-		c, err := s.Passkeys.TakeChallenge(body.ChallengeID, passkey.PurposeApprove, id)
-		if err != nil || c.Member != a.Member.Key {
-			jsonErr(w, http.StatusBadRequest, "approval needs a fresh passkey tap for this freeze")
-			return
-		}
-		pk, asr, n, err := s.verifyAssertion(c, body.Credential, a.Member.Key)
-		if err != nil {
-			s.Bus.Emit("", "passkey.refused", map[string]any{"step": "approve", "action_id": id, "member": a.Member.Key, "reason": err.Error()})
-			jsonErr(w, http.StatusUnauthorized, err.Error())
-			return
-		}
-		who.Proof = map[string]any{
-			"kind": "webauthn", "credential_id": pk.ID, "nonce": b64(c.Nonce), "decision": passkey.PurposeApprove,
-			"client_data_json": b64(asr.ClientDataJSON), "authenticator_data": b64(asr.AuthData),
-			"signature": b64(asr.Signature), "sign_count": n, "rp_id": s.Cfg.PasskeyRPID,
-		}
+		who.Proof = proof
 	}
 	if err := s.Agent.ApproveAs(id, who); err != nil {
 		jsonErr(w, actionErrCode(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"committed": true, "by": who.By, "name": who.Name})
+}
+
+// unfreezeBegin: undoing a card freeze switches the card back on, so it is
+// signed like an approval, bound to the ledger row.
+func (s *Server) unfreezeBegin(w http.ResponseWriter, r *http.Request) {
+	a := actorFrom(r)
+	id := chi.URLParam(r, "id")
+	if !a.passkey() {
+		jsonErr(w, http.StatusBadRequest, "sign in with a passkey to unfreeze with one")
+		return
+	}
+	if !s.mayDecide(w, a) {
+		return
+	}
+	if e, err := s.Store.GetLedger(id); err != nil || e.Tool != "card_freeze" || e.Status != "active" {
+		jsonErr(w, http.StatusConflict, "no frozen card on ledger row "+id)
+		return
+	}
+	s.signedBegin(w, a, passkey.PurposeUnfreeze, id)
+}
+
+// signedUndo reports whether undoing this ledger row needs a passkey
+// signature: unfreezing a card does, when the caller signed in with one.
+func (s *Server) signedUndo(a actor, id string) bool {
+	if !a.passkey() {
+		return false
+	}
+	e, err := s.Store.GetLedger(id)
+	return err == nil && e.Tool == "card_freeze"
+}
+
+// verifyApprovals is `kgctl verify-approvals` for the dashboard: the chain
+// is checked first, then every signed decision is re-verified from the log.
+func (s *Server) verifyApprovals(w http.ResponseWriter, _ *http.Request) {
+	out := map[string]any{"chain_ok": true}
+	pub, err := audit.LoadPublicKey(s.PubKey)
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "no audit key")
+		return
+	}
+	if _, err := audit.VerifyAnchoredReport(s.Bus.AuditPath(), pub); err != nil {
+		// A broken chain means no approval in it can be trusted either.
+		out["chain_ok"], out["chain_error"] = false, err.Error()
+	}
+	es, err := audit.ReadRun(s.Bus.AuditPath(), "")
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, "could not read audit")
+		return
+	}
+	checks := passkey.CheckApprovals(es)
+	if checks == nil {
+		checks = []passkey.ApprovalCheck{}
+	}
+	out["checks"] = checks
+	writeJSON(w, http.StatusOK, out)
 }

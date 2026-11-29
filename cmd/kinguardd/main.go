@@ -15,6 +15,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/kinguard/kinguard/internal/agent"
 	"github.com/kinguard/kinguard/internal/app"
 	"github.com/kinguard/kinguard/internal/config"
 	"github.com/kinguard/kinguard/internal/ingest"
@@ -56,6 +57,9 @@ func main() {
 		if ans.Kind == "approval" {
 			if err := a.Agent.ApproveFromTelegram(ans.CheckID, ans.Answer, ans.ChatID); err != nil {
 				slog.Warn("telegram approval rejected", "action", ans.CheckID, "err", err)
+				if errors.Is(err, agent.ErrPasskeyRequired) {
+					return "Approving needs your passkey now: open the Kinguard dashboard. You can still reject here."
+				}
 				return "Kinguard could not record that decision."
 			}
 			return "Thanks, Kinguard has recorded your decision."

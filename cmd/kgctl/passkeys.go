@@ -110,7 +110,7 @@ func verifyApprovals() error {
 	}
 	checks := passkey.CheckApprovals(es)
 	if len(checks) == 0 {
-		fmt.Println("no approvals in the log yet")
+		fmt.Println("no approvals or unfreezes in the log yet")
 		return nil
 	}
 	bad := 0
@@ -119,18 +119,22 @@ func verifyApprovals() error {
 		if c.Name != "" {
 			who = c.Name + " (" + c.By + ")"
 		}
+		verb := "approved"
+		if c.Decision == passkey.PurposeUnfreeze {
+			verb = "unfrozen"
+		}
 		switch {
 		case !c.OK:
 			bad++
 			fmt.Printf("FAIL  #%-6d %-14s %s: %s\n", c.Seq, c.ActionID, who, c.Problem)
 		case c.Proof == "passkey":
-			fmt.Printf("OK    #%-6d %-14s approved by %s, passkey signature over this freeze verified\n", c.Seq, c.ActionID, who)
+			fmt.Printf("OK    #%-6d %-14s %s by %s, passkey signature over exactly this verified\n", c.Seq, c.ActionID, verb, who)
 		default:
-			fmt.Printf("--    #%-6d %-14s approved by %s (no per-person signature to check)\n", c.Seq, c.ActionID, who)
+			fmt.Printf("--    #%-6d %-14s %s by %s (no per-person signature to check)\n", c.Seq, c.ActionID, verb, who)
 		}
 	}
 	if bad > 0 {
-		return fmt.Errorf("%d approval(s) failed verification", bad)
+		return fmt.Errorf("%d signed decision(s) failed verification", bad)
 	}
 	return nil
 }
@@ -151,10 +155,10 @@ func resetPasskeys(args []string) error {
 		return err
 	}
 	defer st.Close()
-	n, err := st.RevokeAllPasskeys("local-reset")
+	n, err := st.RevokeAllPasskeys()
 	if err != nil {
 		return err
 	}
-	fmt.Printf("revoked %d passkey(s). Start kinguardd and invite guardians again with the shared token.\n", n)
+	fmt.Printf("revoked %d passkey(s). On its next start kinguardd writes the reset into the signed audit log.\nThen invite guardians again with the shared token.\n", n)
 	return nil
 }

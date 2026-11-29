@@ -135,10 +135,39 @@ func (s *Store) RevokePasskey(id, by string) error {
 // RevokeAllPasskeys is the local recovery path (kgctl passkeys reset): it
 // needs write access to the data directory, the same root of trust as the
 // KILL file, never an API token.
-func (s *Store) RevokeAllPasskeys(by string) (int64, error) {
-	r, err := s.db.Exec(`UPDATE passkeys SET revoked_at=?, revoked_by=? WHERE revoked_at IS NULL`, now(), by)
+func (s *Store) RevokeAllPasskeys() (int64, error) {
+	r, err := s.db.Exec(`UPDATE passkeys SET revoked_at=?, revoked_by=? WHERE revoked_at IS NULL`, now(), localReset)
 	if err != nil {
 		return 0, err
 	}
 	return r.RowsAffected()
+}
+
+const localReset = "local-reset"
+
+// TakeUnloggedResets returns passkeys revoked by `kgctl passkeys reset` that
+// the daemon has not yet written to the audit log, and marks them logged.
+// The reset runs while the daemon is stopped, so this is how it reaches the
+// signed chain: on the next start, once.
+func (s *Store) TakeUnloggedResets() ([]Passkey, error) {
+	rows, err := s.db.Query(`SELECT `+passkeyCols+` FROM passkeys WHERE revoked_by=?`, localReset)
+	if err != nil {
+		return nil, err
+	}
+	var out []Passkey
+	for rows.Next() {
+		p, err := scanPasskey(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	_ = rows.Close()
+	if len(out) > 0 {
+		if _, err := s.db.Exec(`UPDATE passkeys SET revoked_by=? WHERE revoked_by=?`, localReset+" (logged)", localReset); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

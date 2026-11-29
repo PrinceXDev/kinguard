@@ -114,7 +114,8 @@ export type Run = {
   startedAt: string;
 };
 
-export type Pending = { action_id: string; run_id: string; kind: string; status: string; to?: string };
+// by/name/signed say who approved, and whether a passkey signature backs it.
+export type Pending = { action_id: string; run_id: string; kind: string; status: string; to?: string; by?: string; name?: string; signed?: boolean };
 
 export type State = {
   runs: Record<string, Run>;
@@ -220,7 +221,8 @@ function reducer(s: State, a: Action): State {
     case "approval.granted": {
       const p = s.pending[d.action_id];
       const status = ev.type === "action.committed" ? "committed" : ev.type === "action.rolled_back" ? "rolled_back" : "committing";
-      return { ...s, log, pending: { ...s.pending, [d.action_id]: { ...(p ?? { action_id: d.action_id, run_id: id, kind: d.kind }), status } } };
+      const who = ev.type === "approval.granted" ? { by: d.by, name: d.name, signed: d.proof?.kind === "webauthn" } : {};
+      return { ...s, log, pending: { ...s.pending, [d.action_id]: { ...(p ?? { action_id: d.action_id, run_id: id, kind: d.kind }), ...who, status } } };
     }
     case "pressure":
       return run ? put({ ...run, pressure: d as Pressure }) : { ...s, log };

@@ -135,3 +135,35 @@ func TestSessions(t *testing.T) {
 		t.Fatal("session survived revoke")
 	}
 }
+
+// Windows Hello signs with RS256 and some security keys with EdDSA; both go
+// through the same checks as ES256, and a key cannot pass as another alg.
+func TestEveryAlgorithmRegistersAndSigns(t *testing.T) {
+	for _, alg := range passkey.SupportedAlgs {
+		a := passkeytest.NewAlg("localhost", "http://localhost:3000", alg)
+		reg := []byte("register-challenge-0123456789abc")
+		k, err := rp.VerifyRegistration(reg, a.Create(reg))
+		if err != nil {
+			t.Fatalf("alg %d register: %v", alg, err)
+		}
+		ch := []byte("login-challenge-0123456789abcdef")
+		if _, err := rp.VerifyAssertion(ch, k, a.Get(ch)); err != nil {
+			t.Fatalf("alg %d sign: %v", alg, err)
+		}
+		asr := a.Get(ch)
+		asr.Signature[len(asr.Signature)/2] ^= 1
+		if _, err := rp.VerifyAssertion(ch, k, asr); !errors.Is(err, passkey.ErrSignature) {
+			t.Fatalf("alg %d tampered signature: %v", alg, err)
+		}
+		for _, other := range passkey.SupportedAlgs {
+			if other == alg {
+				continue
+			}
+			r := a.Create(reg)
+			r.Alg = other
+			if _, err := rp.VerifyRegistration(reg, r); !errors.Is(err, passkey.ErrAlg) {
+				t.Fatalf("key for alg %d accepted as alg %d: %v", alg, other, err)
+			}
+		}
+	}
+}

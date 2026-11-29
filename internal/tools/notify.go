@@ -84,19 +84,22 @@ func (t *TelegramNotifier) Ask(ctx context.Context, m *family.Member, text, chec
 // ApprovalAsker is implemented by notifiers that can attach Approve/Reject
 // buttons to a prepared action.
 type ApprovalAsker interface {
-	AskApproval(ctx context.Context, m *family.Member, text, actionID string) (channel string, err error)
+	AskApproval(ctx context.Context, m *family.Member, text, actionID string, rejectOnly bool) (channel string, err error)
 }
 
 // AskApproval sends an approval request; on Telegram the buttons carry
-// "kga:<action_id>:approve|reject".
-func (t *TelegramNotifier) AskApproval(ctx context.Context, m *family.Member, text, actionID string) (string, error) {
+// "kga:<action_id>:approve|reject". With rejectOnly (guardians use passkeys
+// now) there is no Approve button: approving needs a passkey signature, which
+// a chat button cannot carry, while saying no is the safe direction.
+func (t *TelegramNotifier) AskApproval(ctx context.Context, m *family.Member, text, actionID string, rejectOnly bool) (string, error) {
 	if t.Token == "" || m.TelegramChatID == "" {
 		return "outbox", t.writeOutbox(m, text+" (action "+actionID+")")
 	}
-	kb, _ := json.Marshal(map[string]any{"inline_keyboard": [][]map[string]string{{
-		{"text": "Approve freeze", "callback_data": "kga:" + actionID + ":approve"},
-		{"text": "Reject", "callback_data": "kga:" + actionID + ":reject"},
-	}}})
+	row := []map[string]string{{"text": "Reject", "callback_data": "kga:" + actionID + ":reject"}}
+	if !rejectOnly {
+		row = append([]map[string]string{{"text": "Approve freeze", "callback_data": "kga:" + actionID + ":approve"}}, row...)
+	}
+	kb, _ := json.Marshal(map[string]any{"inline_keyboard": [][]map[string]string{row}})
 	form := url.Values{"chat_id": {m.TelegramChatID}, "text": {text}, "reply_markup": {string(kb)}}
 	if err := t.post(ctx, "sendMessage", form); err != nil {
 		return "", err

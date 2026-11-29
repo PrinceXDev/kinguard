@@ -209,6 +209,10 @@ func TestPasskeyApprovalNamesThePersonAndRetiresTheToken(t *testing.T) {
 	if len(checks) != 1 || !checks[0].OK || checks[0].Proof != "passkey" || checks[0].Name != "Asha" {
 		t.Fatalf("offline re-check: %+v", checks)
 	}
+	// The dashboard gets the same answer.
+	if c, v := x.call("GET", "/api/approvals/verify", ashaSess, nil); c != 200 || v["chain_ok"] != true || len(v["checks"].([]any)) != 1 || v["checks"].([]any)[0].(map[string]any)["ok"] != true {
+		t.Fatalf("verify endpoint: %d %v", c, v)
+	}
 
 	// The kill switch still answers to the shared token: stopping must never wait on a login.
 	if c, out := x.call("POST", "/api/kill", sharedTok, map[string]any{}); c != 200 || out["killed"] != true {
@@ -282,5 +286,52 @@ func TestSignInAndFamilyLimits(t *testing.T) {
 	}
 	if _, s := x.call("GET", "/api/session", raviSess, nil); s["role"] != "anonymous" {
 		t.Fatalf("revoked session still live: %v", s)
+	}
+}
+
+// Unfreezing a card switches it back on, which is what a scammer wants, so
+// it needs a fresh passkey tap bound to that ledger row, checkable offline.
+func TestUnfreezeNeedsAFreshPasskeyTap(t *testing.T) {
+	x := newHarness(t)
+	freeze := x.preparedFreeze("pk4")
+	asha, sess := x.enrol(sharedTok, "guardian")
+	if c, out := x.approveWithPasskey(sess, asha, freeze); c != 200 {
+		t.Fatalf("approve: %d %v", c, out)
+	}
+	var row string
+	es, _ := x.a.Store.ListLedger("active", 50)
+	for _, e := range es {
+		if e.Tool == "card_freeze" {
+			row = e.ID
+		}
+	}
+	if row == "" {
+		t.Fatal("no card_freeze ledger row")
+	}
+	if c, _ := x.call("POST", "/api/ledger/"+row+"/undo", sess, map[string]any{}); c != http.StatusBadRequest {
+		t.Fatalf("unfreeze without a tap: %d", c)
+	}
+	if c, _ := x.call("POST", "/api/ledger/"+row+"/undo", sharedTok, map[string]any{}); c != http.StatusForbidden {
+		t.Fatalf("shared token unfroze: %d", c)
+	}
+	// An approval signature cannot be reused to unfreeze.
+	_, out := x.call("POST", "/api/ledger/"+row+"/undo/begin", sess, map[string]any{})
+	cid, _ := challengeOf(t, out)
+	wrong := passkey.ApprovalChallenge([]byte("n"), row, "approve")
+	if c, _ := x.call("POST", "/api/ledger/"+row+"/undo", sess, map[string]any{"challenge_id": cid, "credential": asrJSON(asha.Get(wrong))}); c != http.StatusUnauthorized {
+		t.Fatalf("wrong-purpose signature accepted: %d", c)
+	}
+	_, out = x.call("POST", "/api/ledger/"+row+"/undo/begin", sess, map[string]any{})
+	cid, ch := challengeOf(t, out)
+	if c, out := x.call("POST", "/api/ledger/"+row+"/undo", sess, map[string]any{"challenge_id": cid, "credential": asrJSON(asha.Get(ch))}); c != 200 {
+		t.Fatalf("signed unfreeze: %d %v", c, out)
+	}
+	if st := x.a.Store.CardStatus("card_mock_4242"); st != "active" {
+		t.Fatalf("card status %s after unfreeze", st)
+	}
+	entries, _ := audit.ReadRun(x.a.Bus.AuditPath(), "")
+	checks := passkey.CheckApprovals(entries)
+	if len(checks) != 2 || !checks[0].OK || !checks[1].OK || checks[1].Decision != "unfreeze" || checks[1].Name != "Asha" {
+		t.Fatalf("offline re-check: %+v", checks)
 	}
 }

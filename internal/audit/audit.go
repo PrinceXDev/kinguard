@@ -30,7 +30,8 @@ type Entry struct {
 }
 
 type Log struct {
-	mu   sync.Mutex
+	carry func() []Carry // see SetCarry
+	mu    sync.Mutex
 	f    *os.File
 	key  ed25519.PrivateKey
 	prev string

@@ -39,6 +39,8 @@ Code: `internal/passkey` (WebAuthn checks, standard library only), `internal/ser
 | View token | Watch |
 
 - **Approving needs a fresh tap.** Being signed in is not enough for the one irreversible action. The browser signs a challenge built from the action id, so a signature for one freeze cannot approve another.
+- **So does unfreezing.** Undoing a card freeze switches the card back on, which is exactly what a scammer wants. It needs a fresh tap bound to that ledger row (`POST /api/ledger/{id}/undo/begin`), and the signature goes into `ledger.undone`.
+- **Telegram can reject, not approve.** A chat button cannot carry a passkey signature. Once a guardian has a passkey, approval requests on Telegram show only **Reject** and point to the dashboard; a press on an old Approve button is refused and logged as `approval.refused`.
 - **User verification is required** on every ceremony (PIN or biometric), so a signature means the person, not just whoever holds the phone.
 - **Phishing-resistant.** The browser reports the page's origin inside the signed data; Kinguard only accepts `KG_PASSKEY_ORIGINS`.
 - **Clone detection.** A signature counter that goes backwards is refused.
@@ -54,7 +56,9 @@ kgctl verify-approvals
 OK    #104    act_89330d62   approved by Asha (passkey:guardian), passkey signature over this freeze verified
 ```
 
-It needs neither the daemon nor the database. It first checks the signed hash chain, then for each `approval.granted` it takes the public key from the matching `passkey.enrolled` event, recomputes the challenge from the action id and logged nonce, and checks the signature. Edit the action id in the log and the check fails. Approvals made with the shared token or Telegram are listed as having no per-person signature.
+It needs neither the daemon nor the database. It first checks the signed hash chain, then for each `approval.granted` (and each `ledger.undone` that unfroze a card) it takes the public key from the matching `passkey.enrolled` event, recomputes the challenge from the action id, the decision and the logged nonce, and checks the signature. Edit the action id in the log and the check fails. Approvals made with the shared token or Telegram are listed as having no per-person signature.
+
+On the dashboard, a signed approval carries a **✓ SIGNED BY ASHA** badge, and **Who can approve → Verify signatures** runs the same check (`GET /api/approvals/verify`).
 
 ## Setting up
 
@@ -75,8 +79,8 @@ Passkeys work on `http://localhost`; anywhere else the dashboard needs HTTPS.
 
 ## Recovery
 
-If every guardian loses their passkey, stop `kinguardd` and run `kgctl passkeys reset --yes`. It writes the database directly, so it needs write access to the data directory, the same root of trust as the `KILL` file. No API token can do it. The shared token then works again until a guardian enrols.
+If every guardian loses their passkey, stop `kinguardd` and run `kgctl passkeys reset --yes`. It writes the database directly, so it needs write access to the data directory, the same root of trust as the `KILL` file. No API token can do it. On its next start the daemon writes a `passkey.reset` event into the signed log (once), so handing decisions back to the shared token is never silent. The shared token then works again until a guardian enrols.
 
 ## Why no WebAuthn library
 
-Registration takes the public key from the browser's `getPublicKey()` (SPKI), and assertions need only the fixed 37-byte authenticator data, so there is nothing to CBOR-decode. Attestation is `none`: enrolment is already gated by a guardian's invite. Supported keys: ES256 (most passkeys), RS256 (Windows Hello), EdDSA. That keeps the change at zero new dependencies, about 300 lines of standard-library code, with tests that drive a software authenticator through every refusal path.
+Registration takes the public key from the browser's `getPublicKey()` (SPKI), and assertions need only the fixed 37-byte authenticator data, so there is nothing to CBOR-decode. Attestation is `none`: enrolment is already gated by a guardian's invite. Supported keys: ES256 (most passkeys), RS256 (Windows Hello), EdDSA. That keeps the change at zero new dependencies, about 300 lines of standard-library code, with tests that drive a software authenticator of each algorithm through every refusal path.

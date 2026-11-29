@@ -5,6 +5,8 @@ import { apiGet, guardianPost, useAuth, useToken, type AgentInfo } from "@/lib/k
 
 type Row = { id: string; member_key: string; name: string; role: string; label: string; created_at: string; last_used_at?: string };
 type Invite = { name: string; url: string; expires_at: string };
+type Check = { seq: number; decision: string; action_id: string; by: string; name?: string; proof: string; ok: boolean; problem?: string };
+type Verify = { chain_ok: boolean; chain_error?: string; checks: Check[] };
 
 const ago = (iso?: string) => {
   if (!iso) return "never used";
@@ -20,6 +22,8 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
   const [invite, setInvite] = useState<Invite | null>(null);
   const [err, setErr] = useState("");
   const [bump, setBump] = useState(0);
+  const [verify, setVerify] = useState<Verify | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const token = useToken();
   const auth = useAuth();
 
@@ -54,6 +58,20 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
       setBump((b) => b + 1);
     } catch (e) {
       setErr((e as Error).message);
+    }
+  }
+
+  // Re-checks every signed decision from the audit log alone, the same check
+  // as `kgctl verify-approvals`.
+  async function runVerify() {
+    setVerifying(true);
+    try {
+      setErr("");
+      setVerify(await apiGet<Verify>("/api/approvals/verify"));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setVerifying(false);
     }
   }
 
@@ -129,6 +147,42 @@ export default function Passkeys({ family, tick, onNeedToken, onFlash }: { famil
           </div>
         </div>
       )}
+      <div className="mt-4 border-t border-line pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-semibold">Signed decisions</div>
+            <div className="text-xs text-muted">Re-checks every approval and unfreeze from the signed audit log alone: who signed, with which key, over exactly which action.</div>
+          </div>
+          <button onClick={runVerify} disabled={verifying} className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+            {verifying ? "Checking…" : "Verify signatures"}
+          </button>
+        </div>
+        {verify && (
+          <div className="mt-3 space-y-1.5">
+            <div className="font-mono text-[11px]" style={{ color: verify.chain_ok ? "var(--green)" : "var(--red)" }}>
+              {verify.chain_ok ? "✓ audit chain intact" : `✗ audit chain broken: ${verify.chain_error}`}
+            </div>
+            {verify.checks.length === 0 && <p className="text-xs text-muted">No approvals or unfreezes yet.</p>}
+            {verify.checks.map((c) => {
+              const who = c.name ?? c.by;
+              const verb = c.decision === "unfreeze" ? "unfroze" : "approved";
+              const color = !c.ok ? "var(--red)" : c.proof === "passkey" ? "var(--green)" : "var(--muted)";
+              return (
+                <div key={c.seq} className="flex flex-wrap items-center gap-2 rounded-md bg-black/25 px-3 py-1.5 font-mono text-[11px]">
+                  <span style={{ color }}>{!c.ok ? "✗" : c.proof === "passkey" ? "✓" : "–"}</span>
+                  <span>#{c.seq}</span>
+                  <span>
+                    {who} {verb} {c.action_id}
+                  </span>
+                  <span className="text-muted">
+                    {!c.ok ? c.problem : c.proof === "passkey" ? "passkey signature verified" : `via ${c.proof}, no per-person signature`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
       {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
     </div>
   );

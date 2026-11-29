@@ -81,10 +81,17 @@ func lapseChoice(tool string) string {
 // Undo reverses one ledger entry. Humans may undo even while the kill switch
 // is on: the switch stops the agent, not the family.
 func (a *Agent) Undo(id, by string) error {
-	return a.closeEntry(id, "undone", by)
+	return a.closeEntry(id, "undone", Approver{By: by})
 }
 
-func (a *Agent) closeEntry(id, status, by string) error {
+// UndoAs is Undo with the person and, for unfreezing a card, the passkey
+// signature that authorised it, both written into ledger.undone.
+func (a *Agent) UndoAs(id string, who Approver) error {
+	return a.closeEntry(id, "undone", who)
+}
+
+func (a *Agent) closeEntry(id, status string, who Approver) error {
+	by := who.By
 	e, err := a.st.GetLedger(id)
 	if err != nil {
 		return fmt.Errorf("no such ledger entry")
@@ -110,7 +117,14 @@ func (a *Agent) closeEntry(id, status, by string) error {
 	if err := a.st.CloseLedger(id, status, by); err != nil {
 		return err
 	}
-	a.bus.Emit(e.RunID, "ledger."+status, map[string]any{"id": id, "tool": e.Tool, "effect": e.Effect, "by": by})
+	closed := map[string]any{"id": id, "tool": e.Tool, "effect": e.Effect, "by": by}
+	if who.Name != "" {
+		closed["name"] = who.Name
+	}
+	if who.Proof != nil {
+		closed["proof"] = who.Proof
+	}
+	a.bus.Emit(e.RunID, "ledger."+status, closed)
 	if status == "expired" && by == "timer" {
 		// Nobody answered, so the agent resolved it alone. A lapse can only
 		// ever move to the reversible outcome, never to the irreversible one.
@@ -153,7 +167,7 @@ func (a *Agent) ExpireLedger() {
 			continue
 		}
 		if t, err := time.Parse(time.RFC3339, e.ExpiresAt); err == nil && now.After(t) {
-			_ = a.closeEntry(e.ID, "expired", "timer")
+			_ = a.closeEntry(e.ID, "expired", Approver{By: "timer"})
 		}
 	}
 }

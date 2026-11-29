@@ -81,6 +81,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/audit/verify", s.verify)
 			r.Get("/audit/head", s.auditHead)
 			r.Get("/passkeys", s.listPasskeys)
+			r.Get("/approvals/verify", s.verifyApprovals)
 		})
 		// Passkey ceremonies. Enrolment is authorised by the one-time invite
 		// code, sign-in by the passkey itself.
@@ -99,6 +100,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/passkeys/logout", s.logout)
 			r.Post("/passkeys/{id}/revoke", s.revokePasskey)
 			r.Post("/actions/{id}/approve/begin", s.approveBegin)
+			r.Post("/ledger/{id}/undo/begin", s.unfreezeBegin)
 			r.Post("/kill", s.kill)
 			r.Post("/resume", s.resume)
 			r.Post("/actions/{id}/approve", s.approve)
@@ -462,7 +464,16 @@ func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
 	if !s.mayDecide(w, a) {
 		return
 	}
-	if err := s.Agent.Undo(chi.URLParam(r, "id"), a.ID); err != nil {
+	id := chi.URLParam(r, "id")
+	who := agent.Approver{By: a.ID, Name: a.name()}
+	if s.signedUndo(a, id) {
+		proof, ok := s.signedProof(w, r, a, passkey.PurposeUnfreeze, id)
+		if !ok {
+			return
+		}
+		who.Proof = proof
+	}
+	if err := s.Agent.UndoAs(id, who); err != nil {
 		jsonErr(w, http.StatusConflict, err.Error())
 		return
 	}
