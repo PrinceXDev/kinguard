@@ -43,6 +43,9 @@ type Call struct {
 type SenderCheck struct {
 	Address    string
 	AuthFailed bool
+	// HeadersMissing: the email's headers were not kept (stored before that
+	// existed), so its authentication is unknown.
+	HeadersMissing bool
 }
 
 type Result struct {

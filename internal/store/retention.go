@@ -33,7 +33,7 @@ type PurgeResult struct {
 	Alerts   int64 `json:"alerts"`
 }
 
-// PurgeBefore clears the subject and body of every eligible message received
+// PurgeBefore clears the subject, body and headers of every eligible message received
 // before cutoff, and drops alert-budget rows older than cutoff.
 //
 // Rows are redacted, not deleted: ingest deduplicates by message id, so a
@@ -55,7 +55,7 @@ func (s *Store) PurgeBefore(cutoff time.Time, dryRun bool) (PurgeResult, error) 
 		return r, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec(`UPDATE messages SET subject='', raw_enc=?, purged_at=? WHERE id IN (SELECT m.id `+purgeable+`)`,
+	res, err := tx.Exec(`UPDATE messages SET subject='', raw_enc=?, headers_enc=NULL, purged_at=? WHERE id IN (SELECT m.id `+purgeable+`)`,
 		s.seal(""), now(), at)
 	if err != nil {
 		return r, err

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -204,19 +205,30 @@ func (s *Store) ClaimRecheck(ofRunID, newRunID string) (bool, error) {
 	return n == 1, nil
 }
 
-// StoredMessage rebuilds a message from the database (body decrypted).
-// Email headers are not stored, so sender checks do not run on a re-check.
-func (s *Store) StoredMessage(id string) (channel, sender, subject, body string, err error) {
+// StoredMessage rebuilds a message from the database (body and headers
+// decrypted). h is nil when no headers were stored: SMS, voicemail, or an
+// email saved before headers were kept.
+func (s *Store) StoredMessage(id string) (channel, sender, subject, body string, h *Headers, err error) {
 	var enc string
-	var purged sql.NullString
-	err = s.db.QueryRow(`SELECT channel,COALESCE(sender,''),COALESCE(subject,''),raw_enc,purged_at FROM messages WHERE id=?`, id).Scan(&channel, &sender, &subject, &enc, &purged)
+	var hEnc, purged sql.NullString
+	err = s.db.QueryRow(`SELECT channel,COALESCE(sender,''),COALESCE(subject,''),raw_enc,headers_enc,purged_at FROM messages WHERE id=?`, id).Scan(&channel, &sender, &subject, &enc, &hEnc, &purged)
 	if err != nil {
 		return
 	}
 	if purged.Valid {
-		return channel, sender, "", "", ErrPurged // re-checking an empty message would be a false all-clear
+		return channel, sender, "", "", nil, ErrPurged // re-checking an empty message would be a false all-clear
 	}
-	body, err = s.open(enc)
+	if body, err = s.open(enc); err != nil {
+		return
+	}
+	if hEnc.Valid {
+		var j string
+		if j, err = s.open(hEnc.String); err != nil {
+			return
+		}
+		h = &Headers{}
+		err = json.Unmarshal([]byte(j), h)
+	}
 	return
 }
 

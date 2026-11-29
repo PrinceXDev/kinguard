@@ -67,6 +67,9 @@ type Message struct {
 	FromName    string
 	ReplyTo     string
 	AuthResults []string // Authentication-Results values, topmost first
+	// HeadersLost marks an email re-read from a row saved before headers were
+	// kept: sender checks cannot run, so a family address must not be trusted.
+	HeadersLost bool
 }
 
 type Extractor interface {

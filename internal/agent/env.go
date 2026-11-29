@@ -250,7 +250,7 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 	e.a.bus.Emit(e.runID, "tool.started", map[string]any{"call_id": callID, "tool": tool})
 	tctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	res, err := t.Run(tctx, tools.Call{RunID: e.runID, MessageID: e.msg.ID, Args: resolved, Facts: e.facts(),
-		Sender: tools.SenderCheck{Address: e.msg.From, AuthFailed: e.sender.AuthFailed}})
+		Sender: tools.SenderCheck{Address: e.msg.From, AuthFailed: e.sender.AuthFailed, HeadersMissing: e.msg.HeadersLost}})
 	cancel()
 	dur := time.Since(started).Milliseconds()
 	if err != nil {

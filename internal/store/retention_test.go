@@ -9,7 +9,7 @@ import (
 // oldMessage stores a message received `age` ago with one finished run.
 func oldMessage(t *testing.T, s *Store, id string, age time.Duration) string {
 	t.Helper()
-	if _, err := s.SaveMessage(id, "email", "scam@x.top", "Your account", "click here now", time.Now().Add(-age)); err != nil {
+	if _, err := s.SaveMessage(id, "email", "scam@x.top", "Your account", "click here now", nil, time.Now().Add(-age)); err != nil {
 		t.Fatal(err)
 	}
 	runID := "run_" + id
@@ -31,7 +31,7 @@ func TestPurgeClearsOldContentButKeepsTheRow(t *testing.T) {
 	if err != nil || dry.Messages != 1 {
 		t.Fatalf("dry run: %+v %v", dry, err)
 	}
-	if _, _, subj, body, err := s.StoredMessage("old"); err != nil || subj == "" || body == "" {
+	if _, _, subj, body, _, err := s.StoredMessage("old"); err != nil || subj == "" || body == "" {
 		t.Fatalf("dry run changed data: %q %q %v", subj, body, err)
 	}
 
@@ -39,16 +39,16 @@ func TestPurgeClearsOldContentButKeepsTheRow(t *testing.T) {
 	if err != nil || r.Messages != 1 {
 		t.Fatalf("purge: %+v %v", r, err)
 	}
-	if _, _, _, _, err := s.StoredMessage("old"); !errors.Is(err, ErrPurged) {
+	if _, _, _, _, _, err := s.StoredMessage("old"); !errors.Is(err, ErrPurged) {
 		t.Fatalf("want ErrPurged, got %v", err)
 	}
 	if !s.HasMessage("old") {
 		t.Fatal("row must stay so ingest does not re-process the same message")
 	}
-	if fresh, _ := s.SaveMessage("old", "email", "a", "b", "c", time.Now()); fresh {
+	if fresh, _ := s.SaveMessage("old", "email", "a", "b", "c", nil, time.Now()); fresh {
 		t.Fatal("purged id was accepted as a new message")
 	}
-	if _, _, _, body, err := s.StoredMessage("new"); err != nil || body != "click here now" {
+	if _, _, _, body, _, err := s.StoredMessage("new"); err != nil || body != "click here now" {
 		t.Fatalf("recent message touched: %q %v", body, err)
 	}
 	runs, _ := s.ListRuns(10)
@@ -71,7 +71,7 @@ func TestPurgeSkipsMessagesWithSomethingStillOpen(t *testing.T) {
 	age := 40 * 24 * time.Hour
 
 	// Run never finished.
-	if _, err := s.SaveMessage("open", "sms", "x", "", "body", time.Now().Add(-age)); err != nil {
+	if _, err := s.SaveMessage("open", "sms", "x", "", "body", nil, time.Now().Add(-age)); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.CreateRun("run_open", "open")
@@ -99,11 +99,11 @@ func TestPurgeSkipsMessagesWithSomethingStillOpen(t *testing.T) {
 		t.Fatalf("want only the settled message purged, got %d", r.Messages)
 	}
 	for _, id := range []string{"open", "freeze", "blocked"} {
-		if _, _, _, _, err := s.StoredMessage(id); err != nil {
+		if _, _, _, _, _, err := s.StoredMessage(id); err != nil {
 			t.Errorf("%s was purged while still open: %v", id, err)
 		}
 	}
-	if _, _, _, _, err := s.StoredMessage("settled"); !errors.Is(err, ErrPurged) {
+	if _, _, _, _, _, err := s.StoredMessage("settled"); !errors.Is(err, ErrPurged) {
 		t.Errorf("settled message kept: %v", err)
 	}
 }

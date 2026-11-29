@@ -34,14 +34,14 @@ func TestPurgeClearsSettledMessagesAndIsAudited(t *testing.T) {
 	if err != nil || r.Messages != dry.Messages {
 		t.Fatalf("purge %+v, dry run said %+v, err %v", r, dry, err)
 	}
-	if _, _, _, _, err := a.Store.StoredMessage("r1"); !errors.Is(err, store.ErrPurged) {
+	if _, _, _, _, _, err := a.Store.StoredMessage("r1"); !errors.Is(err, store.ErrPurged) {
 		t.Fatalf("family message not cleared: %v", err)
 	}
 	active, _ := a.Store.ListLedger("active", 50)
 	if len(active) == 0 {
 		t.Fatal("test needs the scam run to leave an active protective action")
 	}
-	if _, _, _, _, err := a.Store.StoredMessage("r2"); err != nil {
+	if _, _, _, _, _, err := a.Store.StoredMessage("r2"); err != nil {
 		t.Fatalf("scam message with an active block was cleared: %v", err)
 	}
 	b, _ := os.ReadFile(a.Bus.AuditPath())
