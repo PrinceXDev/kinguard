@@ -3,10 +3,10 @@ package witness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/kinguard/kinguard/internal/audit"
@@ -32,23 +32,27 @@ func (g Git) Publish(ctx context.Context, a audit.Anchor) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(g.Dir, file), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	// os.Root keeps the anchor file inside Dir even if File is "../x" or a symlink.
+	root, err := os.OpenRoot(g.Dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	f, err := root.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err := f.Write(append(line, '\n')); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	// The identity is set per command so the clone needs no git config.
 	if err := g.git(ctx, "add", "--", file); err != nil {
 		return err
 	}
 	msg := fmt.Sprintf("audit head seq %d %s", a.Seq, a.Hash)
-	if err := g.git(ctx, "-c", "user.name=Kinguard", "-c", "user.email=kinguard@localhost", "commit", "--quiet", "-m", msg, "--", file); err != nil {
+	if err := g.git(ctx, "commit", "--quiet", "-m", msg, "--", file); err != nil {
 		return err
 	}
 	if g.Push {
@@ -57,11 +61,21 @@ func (g Git) Publish(ctx context.Context, a audit.Anchor) error {
 	return nil
 }
 
-func (g Git) git(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", g.Dir}, args...)...)
+// gitSubcommands is every subcommand Publish runs. Anything else is refused,
+// so a future caller can't turn this helper into a general git launcher.
+var gitSubcommands = map[string]bool{"add": true, "commit": true, "push": true}
+
+func (g Git) git(ctx context.Context, sub string, args ...string) error {
+	if !gitSubcommands[sub] {
+		return fmt.Errorf("git %s: subcommand not allowed", sub)
+	}
+	// The identity is set per command so the clone needs no git config.
+	argv := append([]string{"-C", g.Dir, "-c", "user.name=Kinguard", "-c", "user.email=kinguard@localhost", sub}, args...)
+	// #nosec G204 -- fixed "git" binary and allowlisted subcommand; Dir is operator config, paths follow "--", the message follows "-m".
+	cmd := exec.CommandContext(ctx, "git", argv...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // never hang on a password prompt
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("git %s: %v: %s", sub, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

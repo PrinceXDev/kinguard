@@ -206,10 +206,10 @@ func punyDecode(s string) (string, bool) {
 		bias = adapt(i-oldi, len(out)+1, oldi == 0)
 		n += i / (len(out) + 1)
 		i %= len(out) + 1
-		if n > utf8.MaxRune {
+		if n < 0 || n > utf8.MaxRune {
 			return "", false
 		}
-		out = append(out[:i], append([]rune{rune(n)}, out[i:]...)...)
+		out = append(out[:i], append([]rune{rune(n)}, out[i:]...)...) // #nosec G115 -- n is range-checked to [0, MaxRune] just above
 		i++
 	}
 	return string(out), true
