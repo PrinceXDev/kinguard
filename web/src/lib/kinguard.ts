@@ -95,6 +95,7 @@ export type Verdict = {
 
 export type Run = {
   id: string;
+  messageId: string;
   channel: string;
   sender: string;
   subject: string;
@@ -109,6 +110,8 @@ export type Run = {
   callback?: Callback;
   canary?: boolean;
   memory?: Recall;
+  // Voice check of a voicemail's audio (see lib/voice.ts for the full shape).
+  voice?: { verdict: string; score: number; flagged: string[] };
   state: string;
   cost: number;
   startedAt: string;
@@ -148,6 +151,7 @@ type Action = { kind: "event"; ev: KgEvent } | { kind: "reset_run"; runId: strin
 const newRun = (id: string, d: any, ts: string): Run => { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
     id,
+    messageId: d.message_id ?? "",
     channel: d.channel ?? "?",
     sender: d.sender ?? "",
     subject: d.subject ?? "",
@@ -226,6 +230,8 @@ const reducer = (s: State, a: Action): State => {
     }
     case "pressure":
       return run ? put({ ...run, pressure: d as Pressure }) : { ...s, log };
+    case "voice.checked":
+      return run ? put({ ...run, voice: { verdict: d.verdict, score: d.score, flagged: d.flagged ?? [] } }) : { ...s, log };
     case "callback.ready":
       return run ? put({ ...run, callback: d as Callback }) : { ...s, log };
     case "memory":

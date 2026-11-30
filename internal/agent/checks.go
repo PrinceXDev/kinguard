@@ -89,16 +89,23 @@ func (a *Agent) AnswerCheck(checkID, answer, by string) error {
 		if a.st.MessageStatus(cp.MessageID) != "quarantined" {
 			_, _ = env.Call("quarantine_message", map[string]string{"message_id": "$msg.id"}) // outcome is in the audit log
 		}
-		if sender != "" && !a.st.IsBlocked(tools.BlockKey(sender)) {
+		// A trusted sender that the relative disowns was spoofed (a cloned
+		// voice on their number, a forged From): blocking it would block them.
+		spoofed := tools.ProtectedContact(a.fam, a.dir, tools.BlockKey(sender)) != ""
+		if sender != "" && !spoofed && !a.st.IsBlocked(tools.BlockKey(sender)) {
 			_, _ = env.Call("block_sender", map[string]string{"sender": "$msg.sender"})
 		}
 		if cp.MemberKey != guardianKey(env) {
 			_, _ = env.Call("alert_family", map[string]string{"recipient": guardian,
 				"level": tools.AlertRelativeDenied, "about": "$family." + cp.MemberKey})
 		}
+		note := fmt.Sprintf("%s says that message was not from them. We've blocked it. You don't need to do anything.", cp.MemberName)
+		if spoofed {
+			note = fmt.Sprintf("%s says that message was not from them, even though it used their number or address. We've set it aside. If it happens again, call %s back on the number you already have.", cp.MemberName, cp.MemberName)
+		}
 		v = &Verdict{Label: "scam", Confidence: 0.99,
 			Evidence:   []string{fmt.Sprintf("%s said on their known number that it was not them", cp.MemberName)},
-			ParentNote: fmt.Sprintf("%s says that message was not from them. We've blocked it. You don't need to do anything.", cp.MemberName)}
+			ParentNote: note}
 	} else {
 		if a.st.MessageStatus(cp.MessageID) == "quarantined" {
 			_ = a.st.SetMessageStatus(cp.MessageID, "released")

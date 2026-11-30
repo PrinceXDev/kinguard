@@ -245,6 +245,19 @@ func (t matchTrusted) Run(_ context.Context, c Call) (Result, error) {
 		return Result{Data: map[string]any{"is_family": false, "spoofed_family": true, "member": "$family." + m.Key},
 			Summary: "family address, but this email's headers were not kept, so it cannot be verified"}, nil
 	}
+	// Caller ID is easy to spoof and a voice is easy to clone. When the audio
+	// says the voice was machine-made, the family number proves nothing; the
+	// real relative is asked instead (verification beats detection).
+	if c.Sender.Address != "" && BlockKey(contact) == BlockKey(c.Sender.Address) {
+		switch c.Sender.VoiceVerdict {
+		case "likely_synthetic":
+			return Result{Data: map[string]any{"is_family": false, "voice_clone": true, "member": "$family." + m.Key, "relationship": m.Relationship},
+				Summary: "family number, but the voice shows strong signs of being cloned or computer-made"}, nil
+		case "possibly_synthetic":
+			return Result{Data: map[string]any{"is_family": true, "voice_unverified": true, "member": "$family." + m.Key, "relationship": m.Relationship},
+				Summary: "family number; the voice shows some signs of being computer-made"}, nil
+		}
+	}
 	return Result{Data: map[string]any{"is_family": true, "member": "$family." + m.Key, "relationship": m.Relationship}, Summary: "family contact"}, nil
 }
 

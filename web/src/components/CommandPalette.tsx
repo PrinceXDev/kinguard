@@ -17,6 +17,11 @@ const PAGES = [
     href: "/dashboard",
     hint: "Live view of the running agent",
   },
+  {
+    label: "Voice clone detection",
+    href: "/dashboard/voice",
+    hint: "Check a voicemail for a cloned voice",
+  },
   { label: "Docs overview", href: "/docs", hint: "Every page, grouped" },
   {
     label: "llms.txt",

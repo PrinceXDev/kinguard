@@ -63,23 +63,49 @@ Tips that make it look real and trustworthy:
 - Do one dry run first, then reset by restarting the agent.
 - Talk naturally; one take with small mistakes looks more genuine than a perfect edit.
 
-## 5. Script (2:50, hard limit is 3:00)
+## 5. Script (4:45, hard limit is 5:00)
 
-The brief wants **one unattended run, trigger to result, no human touching the keyboard in the middle**. So: one trigger (Run demo), then hands off the keyboard until the kill-switch scene. Narrate over what the agent does by itself.
+The brief wants **one unattended run, trigger to result, no human touching the keyboard in the middle**. So: one trigger (Run demo), then hands off while the agent works. The 11 demo messages finish arriving by about 0:55 and every verdict lands on its own. Everything after that is looking at what it did, the live voice lab, and the human-only steps (answering a check, the kill switch).
+
+### Act 1 · The unattended run (0:00-1:15)
 
 | Time | Show | Say (roughly) |
 |---|---|---|
-| 0:00-0:20 | Project page http://localhost:3000, then terminal 1 log | "Scams are prompt injection aimed at humans. Kinguard sits between a parent and scam emails, voicemails and texts, and runs on its own. Claude Opus plans, a Haiku reader with no tools reads." |
+| 0:00-0:20 | Project page http://localhost:3000, then terminal 1 log | "Scams are prompt injection aimed at humans. Kinguard sits between a parent and scam emails, voicemails and texts, and runs on its own. It even listens for cloned voices. Claude Opus plans, a Haiku reader with no tools reads." |
 | 0:20-0:25 | Dashboard, click **Run demo** once | "That is the only click. The trigger." |
-| 0:25-1:25 | Hands off. Messages arrive; point at **Message X-ray**, **Data-flow river** (every tool call through the Cedar gate, one **DENIED**), **Verdict & evidence**, **What Meera sees** | "Hidden instructions highlighted. A number from the scam can never become an alert recipient. Calm note for the parent." |
-| 1:25-1:50 | Protection ledger, outbox or Telegram | "It quarantined, blocked, and alerted the daughter, only people from the family config." |
-| 1:50-2:10 | Card freeze card | "Freezing a card is irreversible, so a guardian approves. If nobody answers, the agent only takes the safe option: the freeze lapses, the block stays." (Set `KG_APPROVAL_TIMEOUT=45s` and cut to the lapse, or show the escalation.) |
-| 2:10-2:30 | **KILL SWITCH** (or Shift+K) | "One press stops every run in under 50 ms and rolls back prepared freezes." Show the frozen dashboard, then re-arm. |
-| 2:30-2:50 | Audit panel **verify**, then `go run ./cmd/kgctl stats` | "Every step is in a signed, hash-chained log. 100% of actions taken with no human tap. Catches the scam, protects the money, tells the family." |
+| 0:25-1:15 | Hands off. Messages arrive; point at **Message X-ray**, **Data-flow river** (every tool call through the Cedar gate; start the agent with `KG_GULLIBLE=true` to show a **DENIED**, normal mode denies none), **Verdict & evidence**, **What Meera sees** | "Hidden instructions highlighted. A number from the scam can never become an alert recipient. Calm note for the parent." Point out the third message, a voicemail from **Ravi's real number**, with its **🎙 voice: likely synthetic** badge: "Hold that thought." |
 
-Rehearse with a timer. If you run over, cut the web-check scene first, then the Telegram shot.
+### Act 2 · It hears voice clones (1:15-2:55)
 
-## 6. Optional extra scene (only if under 2:40)
+| Time | Show | Say (roughly) |
+|---|---|---|
+| 1:15-1:50 | Click the **🎙 voice** badge on Ravi's voicemail: the **Voice X-ray** opens | "Caller ID says Ravi, and it sounds like Ravi. A transcript can't tell a person from a machine, so Kinguard listens to the audio, in plain Go, no AI model, nothing uploaded. Perfect digital silence between words: no phone line is that quiet. A brick wall at 11 kHz: generated at 22 kHz and upsampled. Pitch with no tremor. Six of eight checks flagged: likely cloned, 96." |
+| 1:50-2:10 | Scroll the checks; open one check's **why** | "Every flag is a named measurement with the reason a real voice differs. No black-box score." |
+| 2:10-2:30 | **Listen to a voicemail → Record**, speak for ~10 s, **Analyse voice** | "Now my real voice, live from this mic." Result: **No signs found**. "And note what it says: that proves nothing on its own. Good clones can pass, so a clean result never makes anything safe." (No mic? Use the **Human-like voice (lab)** sample.) |
+| 2:30-2:45 | **Samples → Cloned grandson over a phone line → Analyse voice** | "Real voicemail is 8 kHz phone audio. The checks a phone line would fake switch off; the voice-production checks still catch it." |
+| 2:45-2:55 | Scroll to **Analytics** | "Every check is measured: which checks fire, false alarms, accuracy from the family's own labels, failures and timing. And this one, cloned voices marked safe, must stay at zero: a Cedar rule forbids it." |
+
+### Act 3 · What it did, and the human in the loop (2:55-4:45)
+
+| Time | Show | Say (roughly) |
+|---|---|---|
+| 2:55-3:20 | Back to **Agent**. Ravi's voicemail: **Verdict & evidence**, **Data-flow river**, **What Meera sees** | "Ravi's number vouches for nothing when the voice is cloned. It never blocked his real number. It asked the real Ravi, on his own number, 'did you call?', and told Meera to call him back on the number she already has." |
+| 3:20-3:40 | The **"Is this really you?"** card for Ravi, answer **No** (in real life Ravi taps it on his phone) | "Ravi says no. Confirmed scam. And it still won't block Ravi's number: the number was spoofed, and the alert to Asha says exactly that. Detection lowered trust; only the real person could settle it." |
+| 3:40-3:55 | Protection ledger, outbox or Telegram | "It quarantined, blocked the scammers, and alerted the daughter: only people from the family config." |
+| 3:55-4:10 | Card freeze card | "Freezing a card is irreversible, so a guardian approves. If nobody answers, the freeze lapses and the block stays." (Set `KG_APPROVAL_TIMEOUT=45s` and cut to the lapse.) |
+| 4:10-4:25 | **KILL SWITCH** (or Shift+K) | "One press stops every run in under 50 ms and rolls back prepared freezes." Show the frozen dashboard, then re-arm. |
+| 4:25-4:45 | Audit panel **verify**, then `go run ./cmd/kgctl stats` | "Every step is in a signed, hash-chained log. Catches the scam, even in a familiar voice. Protects the money. Tells the family." |
+
+Rehearse with a timer. If you run over, cut the phone-line sample (2:30) first, then the Telegram shot. Keep the voice X-ray: it is the one thing a transcript-only tool cannot show.
+
+**Before recording:**
+
+- Sign in on the dashboard first: Run demo, the voice upload and answering a check need a guardian session.
+- Open `/dashboard/voice` once so the page is compiled and the lab samples are cached.
+- Allow the microphone for the site once, so the permission prompt does not appear on camera.
+- Record your real-voice clip in a normal room. Browser noise suppression is turned off on purpose; do not add your own.
+
+## 6. Optional extra scene (only if under 4:30)
 
 Live web check, no signup needed (about 15 s):
 
@@ -88,3 +114,9 @@ go run ./cmd/kgctl check-number "Chase Bank" "555 088 5555"
 ```
 
 "The number in the scam is not published on chase.com."
+
+Or the voice checks in a terminal, offline (about 10 s):
+
+```powershell
+go run ./cmd/kgctl voice web/public/voice/lab-phone-clone.wav
+```

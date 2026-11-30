@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/kinguard/kinguard/internal/voice"
 )
 
 type Span struct {
@@ -70,6 +72,9 @@ type Message struct {
 	// HeadersLost marks an email re-read from a row saved before headers were
 	// kept: sender checks cannot run, so a family address must not be trusted.
 	HeadersLost bool
+	// Voice is Kinguard's own analysis of a voicemail's audio (internal/voice).
+	// Numbers and enums only; the audio itself is never kept or sent anywhere.
+	Voice *voice.Report
 }
 
 type Extractor interface {

@@ -13,6 +13,8 @@ export const proxy = (request: NextRequest) => {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
+    // Voice lab: playback of a recording made or chosen in this tab.
+    "media-src 'self' blob:",
     "font-src 'self'",
     `connect-src 'self' ${api}${dev ? " ws:" : ""}`,
     "frame-ancestors 'none'",

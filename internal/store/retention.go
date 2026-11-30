@@ -54,6 +54,14 @@ func (s *Store) PurgeBefore(cutoff time.Time, dryRun bool) (PurgeResult, error) 
 		return r, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The voice picture is the recording in another form; its numbers stay.
+	// Lab checks have no message, so they age out by their own time.
+	if _, err := tx.Exec(`UPDATE voice_checks SET viz_enc=NULL WHERE message_id IN (SELECT m.id `+purgeable+`)`, at); err != nil {
+		return r, err
+	}
+	if _, err := tx.Exec(`UPDATE voice_checks SET viz_enc=NULL WHERE message_id='' AND at < ?`, at); err != nil {
+		return r, err
+	}
 	res, err := tx.Exec(`UPDATE messages SET subject='', raw_enc=?, headers_enc=NULL, purged_at=? WHERE id IN (SELECT m.id `+purgeable+`)`,
 		s.seal(""), now(), at)
 	if err != nil {

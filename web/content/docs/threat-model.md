@@ -73,6 +73,6 @@ These are real, current weaknesses. Each one names the code that shows it.
 | **Simple domain logic** | `registrable` keeps the last two labels (no public suffix list), and brand matching is substring based. For example, "firstnational" contains "irs", so the run reports in `data/reports/` include a false "imitates irs". |
 | **Local key files** | Without `KG_DATA_KEY`, the data key sits in `data/data.key`, next to the data. Production would use a KMS. |
 | **Web CSP** | The dashboard CSP uses a per-request script nonce with `'strict-dynamic'`, so injected inline scripts do not run. Styles still allow `'unsafe-inline'`. |
-| **No audio** | Voicemail is handled as transcripts. No voice-clone detection. |
+| **Voice checks are heuristics** | Voice-clone detection uses eight hand-set acoustic checks calibrated on synthetic fixtures. A flag lowers trust and blocks a `safe` verdict; a clean result proves nothing. A high-quality clone over a noisy phone line can pass. |
 
 See also [Limits and FAQ](/docs/limits).

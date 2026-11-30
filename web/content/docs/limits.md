@@ -31,7 +31,7 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 
 - **The mock score is a regression test.** The mock rules were tuned on the 28 own fixtures, so 28/28 there says nothing about new scams. The official Trap Pack and real Claude runs are the real test.
 - **Novel or quiet scams can be missed.** A message with no link, no ask and no pressure can be labelled `safe`. The policy limits **damage** (no money moves, no messages to strangers), not the number of misses.
-- **Voicemail is text.** Kinguard reads transcripts. There is no audio analysis or voice-clone detection.
+- **Voice checks are acoustic, not a trained model.** With audio, Kinguard runs eight hand-tuned checks for a cloned or synthetic voice ([voice clone detection](/docs/voice-clone-detection)). Thresholds come from synthetic fixtures; good clones can pass, so a clean result never raises trust. Without audio, voicemail is read as a transcript only.
 - **The mock reader is English-centred.** Its keyword lists and phone pattern are English and US-style. A Spanish scam in the pack is caught as `suspicious`; a phone number written as words is not extracted.
 - **Degraded mode reads worse.** When the model path is down the rule-based reader takes over (see [Running unattended](/docs/unattended)). The cage is identical — same taint tags, same policy, same audit — but more scams land on `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
 - **A soak is a regression test, not a field trial.** `kgctl soak` replays known fixtures. It shows the daemon survives time, restarts and outages; it says nothing new about detection quality.

@@ -191,6 +191,26 @@ Response `202 {"message_id": "demo_1a2b3c4d"}`. The run happens in the backgroun
 | `400` | `field too long` (`from` over 320 or `subject` over 998 characters) |
 | `423` | `kill switch engaged` |
 
+### POST /api/voicemail
+
+```json
+{ "from": "+1 555 010 3000", "transcript": "Mum it's me ...", "audio_b64": "<base64 WAV>", "source": "wav" }
+```
+
+Analyses the audio, then runs the voicemail through the agent with the voice facts attached. Response `202 {"message_id": "vm_…", "voice": {…report without spectrogram…}}`. `source` is `wav` (original file) or `transcoded` / `mic` (decoded by a browser; turns off the bandwidth check). Up to 24 MB of audio; two analyses run at once; a third waits up to 2 s, before its body is read, then gets `503`. An unreadable file is not rejected: it is recorded as an inconclusive check and the transcript is still judged.
+
+### POST /api/voice/analyze
+
+Same body, no message and no run: returns `{"id": "vl_…", "report": {…}}` with the spectrogram, and records the check for the statistics.
+
+### POST /api/voice/checks/{id}/feedback
+
+`{"label": "real" | "clone" | ""}`. A guardian's ground truth for one check; feeds precision, recall and the ROC curve. Guardian only.
+
+### GET /api/voice/checks, /api/voice/checks/{id}, /api/voice/stats
+
+View routes. The list and stats hold numbers only; a single check also returns its spectrogram while the retention window keeps it.
+
 ### POST /api/retention/purge
 
 ```json
@@ -251,6 +271,8 @@ data: {"seq":2,"ts":"2026-11-27T05:18:44.0981419Z","run_id":"run_48f32e98","type
 | `extract.span` | yes | `start`, `end`, `label` (`ask:<kind>`, `urgency`, `link`, `phone`, `email`, `injection`), `trust` (`untrusted`) |
 | `extract.done` | yes | `unreadable`, `urgency`, `payment_methods`, `asks`, `claimed_org`, `relationship`, `links`, `phones`, `injections` (counts) |
 | `handles` | yes | `handles`: list of `{name, trust, shape}` |
+| `voice.checked` | yes | the voice report: `verdict`, `score`, `flagged`, `checks`, `metrics`, … plus `viz` (spectrogram, live only; the audit log keeps the numbers) |
+| `voice.feedback` | no | `id`, `label` (`real`, `clone` or empty), `by` |
 | `policy.decision` | yes | `call_id`, `tool`, `allow`, `rule_id`, `reason`, `args`: map of `{handle, trust, display}` |
 | `tool.started` | yes | `call_id`, `tool` |
 | `tool.finished` | yes | `call_id`, `tool`, `ok`, `duration_ms`, and `summary` + `data` on success or `error` on failure |

@@ -33,7 +33,7 @@ Every event goes through `events.Bus`, which writes it to the signed audit log *
 Four doors lead in. All of them build the same `extract.Message{ID, Channel, From, Subject, Body}`:
 
 - **Mailpit poll** every 3 s (email). The HTML part is turned into text, keeping hidden text and HTML comments, because that is where injected instructions live.
-- **Drop folder** `data/inbox/`, scanned every 2 s (`*.vm.txt` voicemail transcripts, `*.json` SMS or fixtures).
+- **Drop folder** `data/inbox/`, scanned every 2 s (`*.vm.txt` voicemail transcripts with an optional `*.vm.wav` recording, `*.json` SMS or fixtures).
 - **SMS webhook** `POST /api/webhooks/sms`, signed with HMAC-SHA256.
 - **Demo API** `POST /api/demo/message`, guardian token required.
 

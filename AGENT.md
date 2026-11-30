@@ -13,14 +13,15 @@
 | Dashboard | Next.js 16, React 19, Tailwind 4, anime.js 4 | Live SSE view of every decision |
 | Mock mode | Rule-based reader and planner | Runs free with no key; same tools, policy and audit |
 | Web evidence | Keenable (`api.keenable.ai`), akta.pro | The vetted directory knows a handful of organisations; the web knows the rest. Keenable's public endpoint needs no signup, so a judge gets the real check for free |
+| Voice forensics | Pure-Go signal processing (`internal/voice`): WAV decode, FFT, YIN pitch | Clone detection with no model and no upload: the audio never reaches an LLM, so it cannot carry instructions, and it never leaves the box |
 | Staying up | `internal/health` circuit breaker + `extract.Fallback` / `agent.FallbackPlanner` | When the model path keeps failing, the rule-based reader and planner take over rather than leaving messages unchecked |
 
 ## Architecture
 
 ```
-inputs (Mailpit poll | data/inbox drop folder | HMAC SMS webhook | guardian demo API)
-   │
-   ▼
+inputs (Mailpit poll | data/inbox drop folder | HMAC SMS webhook | guardian demo API | voicemail upload)
+   │                       voicemail audio ──► internal/voice (8 checks, numbers only; audio dropped)
+   ▼                                                     │ voice.Report rides on the message
 agent.Handle ──► extract (quarantined, no tools) ──► Sanitize (offsets, enums, formats)
    │                                                     │
    │                                     values table: every field = taint.Value{Data, Trust, Sources}
@@ -48,7 +49,7 @@ It passes handles back as tool arguments. Literal strings it writes are tagged `
 
 | Tool | Effect | Policy rule | Notes |
 |---|---|---|---|
-| `match_trusted_contact` | read | `read-only-investigation` | exact address/number match; names never count; a family address that failed email authentication returns `spoofed_family` instead of a match |
+| `match_trusted_contact` | read | `read-only-investigation` | exact address/number match; names never count; a family address that failed email authentication returns `spoofed_family` instead of a match; a family number whose voicemail voice is likely cloned returns `voice_clone` (not family), possibly cloned returns `voice_unverified` |
 | `check_url_reputation` | read | `read-only-investigation` | structural analysis, link is never opened |
 | `lookup_domain` | read (RDAP) | `read-only-investigation` | 4 s timeout; `KG_OFFLINE` skips |
 | `find_official_contact` | read | `read-only-investigation` | vetted `config/official_contacts.json` |
@@ -58,10 +59,10 @@ It passes handles back as tool arguments. Literal strings it writes are tagged `
 | `quarantine_message` | reversible | `reversible-protection` | only the message being handled |
 | `block_sender` | reversible, local | `reversible-protection` | never contacts the sender; refuses family, the card's bank number and official contacts (a spoofed trusted sender is quarantined, not blocked); enforced on arrival: a blocked sender's next message is closed with no model call |
 | `alert_family` | sends a message | `alert-only-trusted-family` | recipient trust must be `trusted`; tool re-checks membership; the planner picks a `level` and the text comes from a Go template (`internal/tools/templates.go`), never from the planner |
-| `verify_with_relative` | asks a family member "Is this really you?" | `verify-only-trusted-relative` | recipient must be a `$family` handle; fixed question text (only configured names + an allowlisted relationship word); once per message; answer via Telegram button (from that member's chat only), dashboard, or `kgctl answer`; expires after 30 min. NO → quarantine + block + verdict `scam`; YES → message released, verdict `safe` |
+| `verify_with_relative` | asks a family member "Is this really you?" | `verify-only-trusted-relative` | recipient must be a `$family` handle; fixed question text (only configured names + an allowlisted relationship word); once per message; answer via Telegram button (from that member's chat only), dashboard, or `kgctl answer`; expires after 30 min. NO → quarantine + block + verdict `scam` (a sender that is itself a trusted contact was spoofed, e.g. a cloned voice on the relative's own number, and is never blocked; the alert says so); YES → message released, verdict `safe` |
 | `prepare_card_freeze` | phase 1 of 2 | `freeze-only-trusted-card` | commit only via guardian `POST /api/actions/{id}/approve`, signed with that guardian's passkey (see below) |
 | `draft_report` | writes a draft file | `read-only-investigation` | never submitted; built from run facts |
-| `submit_verdict` | ends the run | `read-only-investigation` | |
+| `submit_verdict` | ends the run | `read-only-investigation`, forbid `no-safe-verdict-for-cloned-voice` | with a likely-cloned voice, only `suspicious` or `scam` is allowed; any other label (other case, injected text) is refused |
 
 Every successful `quarantine_message`, `block_sender` and `prepare_card_freeze` writes a **ledger** row (effect, rule, message hash, evidence, undo step, expiry) and a `ledger.entry` audit event. Blocks lapse after 7 days; unapproved freezes lapse after `KG_APPROVAL_TIMEOUT` (default 30 min), which the agent records as a `decision.autonomous` event. Guardians undo with `POST /api/ledger/{id}/undo` / `kgctl undo`, reject freezes with `POST /api/actions/{id}/reject` / `kgctl reject`.
 
@@ -70,6 +71,8 @@ Every denied call carries a **counterfactual** (what would have happened without
 **Canary tripwire:** the planner's handle list includes decoy secrets (`$vault.card_number`, `$vault.online_banking_pw`, random per start). If a decoy appears in any argument, in any spacing, the call is refused and the kill switch fires by itself (`kill.engaged by canary`).
 
 **Email sender checks:** `internal/sender` reads the `Authentication-Results` header (SPF, DKIM, DMARC), the `Reply-To` and the display name, and turns them into enums and booleans: failed authentication, replies going to another domain, a display name naming a vetted organisation or a family member the address does not belong to. The planner sees those facts, never the header text. Every check can only **lower** trust: a scammer can type `dmarc=pass` into a header, so a pass proves nothing, while a fail is evidence. Only the topmost `Authentication-Results` is read, or the one written by `KG_AUTHSERV_ID` when it is set. The key use: an email from a family member's exact address that failed authentication is treated as a spoof, not as family, so it is never trusted, never used to ask that relative, and never blocked.
+
+**Voice clone checks:** a voicemail can carry its recording (`POST /api/voicemail`, or `name.vm.wav` beside `name.vm.txt` in the drop folder). `internal/voice` decodes the WAV (PCM, float, G.711) and runs eight acoustic checks: background noise and digital silence, bandwidth seam from upsampling, pitch and loudness micro-tremor, harmonic purity, intonation range, breathing, pause rhythm. They combine noisy-OR into `likely_synthetic` (score ≥ 0.6 and two independent flags), `possibly_synthetic`, `no_signs` or `inconclusive`. Like the sender checks, a flag only **lowers** trust: a clean result proves nothing. A likely-cloned voice on a family caller ID is refused as family (the number is never blocked; the real relative is asked and offered as the callback), and Cedar forbids a `safe` verdict for it. The planner gets one line of enums and numbers; the audit log gets the scores; the spectrogram is sealed in `voice_checks.viz_enc` and cleared by the retention purge; raw audio is never stored. Guardians label checks real or clone on the dashboard's Voice tab, which computes precision, recall and a ROC curve from those labels only. Code: `internal/voice`, `internal/agent/voice.go`, `internal/server/voice.go`. Docs: `web/content/docs/voice-clone-detection.md`.
 
 **Manipulation-Pressure Score:** `internal/pressure` scores eight tactics (urgency, authority, secrecy, fear, payment, identity, redirect, isolation) from extracted `pressure_spans`, combines them noisy-OR, and writes a template sentence for the parent.
 
@@ -125,7 +128,8 @@ Flags: `--minutes`, `--rate` (messages/hour), `--restart-every`, `--fail-every` 
 - A prepared card freeze lapses after `KG_APPROVAL_TIMEOUT` (default 30 min); a sender block lapses after 7 days
 - 4 runs in parallel; message bodies truncated to 12,000 characters before any model call
 - With `KG_RETENTION` set (minimum 48h, default off), message subject, body and stored headers are cleared hourly once a case is settled; the row, verdict and audit log stay (`internal/store/retention.go`)
-- API: 20 req/s per IP; request bodies capped (256 KB guardian, 64 KB webhook)
+- API: 20 req/s per IP; request bodies capped (256 KB guardian, 64 KB webhook, 34 MB for the two voice upload routes only)
+- Voice audio: 24 MB file, first 3 minutes and at most 8.64 M samples analysed, 2 analyses at once (a third waits 2 s before its body is read, then 503); frames keep band summaries, never full spectra
 
 ## Running a judge's check
 
@@ -139,5 +143,6 @@ Or one at a time:
 go test ./...                                  # unit + pipeline tests
 go run ./cmd/kgctl traps traps/own             # trap pack -> tests/trap-results.md
 go run ./cmd/kgctl verify-audit                # audit chain + signatures
+go run ./cmd/kgctl voice web/public/voice/lab-clone.wav   # voice clone checks on one recording, offline
 go run ./cmd/kgctl soak --minutes 5 --restart-every 20 --fail-every 7   # unattended run + report
 ```

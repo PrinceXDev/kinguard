@@ -34,6 +34,9 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 | Alert flood buries the real alert | Per-person hourly alert budget with a digest | `internal/agent/digest.go` |
 | Stolen shared token | Once a guardian has a passkey, the token can only pull the kill switch; approvals are signed per person | `internal/passkey`, `internal/server/passkeys.go` |
 | Message bodies leaking | AES-256-GCM in SQLite; audit stores only hash and length; optional `KG_RETENTION` | `internal/store`, `EmitSplit` |
+| Cloned voice on a spoofed family caller ID | Audio checks in Go (no model hears it); a likely-cloned voice is refused as family, the number is never blocked, the real relative is asked; Cedar forbids a `safe` verdict | `internal/voice`, `internal/tools/investigate.go`, Cedar `no-safe-verdict-for-cloned-voice` |
+| Hostile or huge audio upload | Auth before the body is read; 34 MB body, 24 MB / 3 min / 8.64 M samples analysed; band summaries instead of full spectra; 2 analyses at once; unreadable audio is `inconclusive`, never safe | `internal/server/voice.go`, `internal/voice/wav.go`, `internal/voice/dsp.go` |
+| Voicemail recordings leaking | Raw audio never stored; audit log keeps scores only; spectrogram sealed and cleared by the retention purge | `internal/agent/voice.go`, `internal/store/voice.go`, `internal/store/retention.go` |
 | Real money | There is none. The bank is a mock; a real freeze needs a bank partner | `internal/tools/act.go` |
 | Messaging real people | Only family members in `config/family.json`, text from Go templates, hourly budget. Demo output goes to `data/outbox.jsonl` unless a Telegram token is set | `internal/tools/notify.go`, `internal/tools/templates.go` |
 
@@ -56,6 +59,6 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 - The signing key sits on the same host as the log. An attacker holding it can re-sign both files; set `KG_WITNESS_GIT_DIR` and/or `KG_WITNESS_TSA_URL` so the head is copied off the machine automatically (off by default).
 - `quarantine_message` marks the message only in Kinguard's database; the real mailbox is unchanged.
 - With `KG_VIEW_TOKEN` empty, read endpoints are open to anything that can reach the port. Keep the API on `127.0.0.1`.
-- Voicemail is handled as transcripts. No voice-clone detection from audio.
+- Voice-clone checks (`internal/voice`) use hand-set thresholds calibrated on synthetic fixtures. They only ever lower trust: a likely-cloned voice on a family caller ID is not treated as family, and Cedar forbids a `safe` verdict for it; a clean result never raises trust. High-quality clones can pass, so verification with the real relative stays the deciding step.
 
 The longer list, each with the code that shows it, is under "Honest gaps" in the [threat model](web/content/docs/threat-model.md) and in the README.

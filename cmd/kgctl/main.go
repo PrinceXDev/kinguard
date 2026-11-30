@@ -48,6 +48,9 @@ const usage = `kgctl - Kinguard operator CLI
   kgctl purge [--older-than 30d] [--dry-run]  clear old message content (subject and body)
   kgctl send <file>...       inject fixture messages into the running agent (demo trigger)
   kgctl mail <file>...       deliver email fixtures to the Mailpit sandbox over SMTP (real ingest path)
+  kgctl voice <file.wav>...  check recordings for signs of a cloned or synthetic voice (offline)
+  kgctl voice-fixtures [dir] [--bench N]  write the lab voice samples (default web/public/voice)
+  kgctl voice-bench [--strict] <dir>  score <dir>/real and <dir>/fake recordings, write tests/voice-bench.*
 
 Env: KG_API (default http://127.0.0.1:8080), KG_GUARDIAN_TOKEN, KG_DATA_DIR, KG_TRACES_DIR,
      KEENABLE_API_KEY (optional), AKTA_API_KEY (optional)`
@@ -153,6 +156,12 @@ func main() {
 		err = send(os.Args[2:])
 	case "mail":
 		err = sendMail(os.Args[2:])
+	case "voice":
+		err = voiceCmd(os.Args[2:])
+	case "voice-fixtures":
+		err = voiceFixtures(os.Args[2:])
+	case "voice-bench":
+		err = voiceBench(os.Args[2:])
 	default:
 		fmt.Println(usage)
 		os.Exit(2)

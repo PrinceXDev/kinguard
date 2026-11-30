@@ -2,7 +2,15 @@
 
 import { animate } from "animejs";
 import { useEffect, useMemo, useRef } from "react";
+import Link from "next/link";
 import type { Run, Span } from "@/lib/kinguard";
+
+const VOICE_STYLE: Record<string, React.CSSProperties> = {
+  likely_synthetic: { color: "var(--red)", borderColor: "rgba(255,90,106,0.5)" },
+  possibly_synthetic: { color: "var(--amber)", borderColor: "rgba(255,181,71,0.5)" },
+  no_signs: { color: "var(--green)", borderColor: "rgba(79,240,160,0.4)" },
+  inconclusive: { color: "var(--muted)", borderColor: "var(--line)" },
+};
 
 const PRIORITY = ["injection", "phone", "link", "email", "ask", "urgency"];
 const COLORS: Record<string, string> = {
@@ -93,6 +101,16 @@ const XRay = ({ run }: { run?: Run }) => {
             <i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: COLORS[k] }} /> {l}
           </span>
         ))}
+        {run?.voice && (
+          <Link
+            href={run.messageId ? `/dashboard/voice?message=${encodeURIComponent(run.messageId)}` : "/dashboard/voice"}
+            className="ml-auto rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold"
+            style={VOICE_STYLE[run.voice.verdict] ?? VOICE_STYLE.inconclusive}
+            title={`Voice checks: ${run.voice.flagged.join(", ") || "nothing flagged"}`}
+          >
+            🎙 voice: {run.voice.verdict.replace("_", " ")} · {Math.round(run.voice.score * 100)}
+          </Link>
+        )}
       </div>
     </div>
   );

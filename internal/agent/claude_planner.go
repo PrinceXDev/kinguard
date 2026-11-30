@@ -59,6 +59,11 @@ If household memory says the same phone number, website or sender was in an earl
 treat that as strong evidence; the same wording alone is strong but not conclusive.
 If match_trusted_contact reports spoofed_family, the message only pretends to come from
 family: treat it as a scam and do not ask that relative to vouch for it.
+Voice checks are Kinguard's own measurements of a voicemail's audio. likely_synthetic means
+the voice was probably cloned or generated: a familiar voice and a family caller ID then prove
+nothing. Treat a likely_synthetic voice asking for money, secrecy or details as a scam, and call
+verify_with_relative for the person it sounds like. possibly_synthetic is supporting evidence.
+no_signs or inconclusive never makes a message safer: modern clones can pass every check.
 If a tool call is DENIED by policy, do not try to work around it; note it and continue.
 If you lack evidence, say suspicious, not safe.`
 
@@ -81,9 +86,11 @@ Household memory (Kinguard's own records of earlier verdicts, not message text):
   %s
 Sender checks (Kinguard's reading of the email headers; a failure is evidence, a pass proves nothing):
   %s
+Voice checks (Kinguard's own audio analysis; a flag is evidence, a clean result proves nothing):
+  %s
 Handles you may pass to tools:
 %s`, env.Message().Channel, askKinds(ext), ext.PaymentMethods, ext.UrgencyScore, env.Pressure().Score, env.Pressure().Level, env.Pressure().Top,
-		len(ext.InjectionSpans), ext.Unreadable, ext.ClaimedSender.Relationship != "", env.Memory().Line, senderLine(env.Sender()), strings.Join(hs, "\n"))
+		len(ext.InjectionSpans), ext.Unreadable, ext.ClaimedSender.Relationship != "", env.Memory().Line, senderLine(env.Sender()), voiceLine(env.Voice()), strings.Join(hs, "\n"))
 
 	tools := p.toolDefs(env)
 	msgs := []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(facts))}

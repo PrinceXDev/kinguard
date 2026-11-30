@@ -77,3 +77,15 @@ when { context.killed == true };
 @id("tool-call-budget")
 forbid (principal, action, resource)
 when { context.tool_calls >= 12 };
+
+// A voice the audio checks judged machine-made is never "safe", however
+// familiar it sounds and whatever the caller ID says. The planner may still
+// call it suspicious or a scam.
+@id("no-safe-verdict-for-cloned-voice")
+forbid (
+  principal,
+  action == Action::"submit_verdict",
+  resource
+)
+when { context.voice_synthetic == true && context has verdict_label &&
+       context.verdict_label != "suspicious" && context.verdict_label != "scam" };

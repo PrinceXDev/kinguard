@@ -46,6 +46,10 @@ type SenderCheck struct {
 	// HeadersMissing: the email's headers were not kept (stored before that
 	// existed), so its authentication is unknown.
 	HeadersMissing bool
+	// VoiceVerdict is the voice check on a voicemail's audio (voice.*
+	// constants), "" when there was no audio. A cloned voice on a family
+	// caller ID is the scam the family number cannot vouch for.
+	VoiceVerdict string
 }
 
 type Result struct {
