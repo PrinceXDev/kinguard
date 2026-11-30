@@ -80,7 +80,12 @@ const XRay = ({ run }: { run?: Run }) => {
       <div ref={box} className="relative max-h-56 min-h-28 overflow-hidden rounded-lg bg-black/30 p-4 font-mono text-[13px] leading-6">
         <div ref={scan} className="scanline" style={{ top: 0, opacity: 0 }} />
         {!run && <p className="text-muted">Waiting for the first message. Press “Run demo” or drop a file into data/inbox.</p>}
-        {run?.textRedacted && <p className="text-muted">Message text is not kept in the audit log (only its SHA-256). Spans below are replayed from the log.</p>}
+        {run?.fromHistory && (
+          <p className="text-muted">
+            Checked before this page was opened{run.subject ? ` · “${run.subject}”` : ""}. Message text is not sent to the dashboard afterwards; press ⟲ replay run to watch how it was checked.
+          </p>
+        )}
+        {run?.textRedacted && !run.fromHistory && <p className="text-muted">Message text is not kept in the audit log (only its SHA-256). Spans below are replayed from the log.</p>}
         {run && !run.textRedacted && (
           <p className="whitespace-pre-wrap break-words">
             {segs.map((s, i) =>
