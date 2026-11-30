@@ -278,6 +278,7 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 			}
 		}
 	}
+	e.raiseVerified(callID, tool, rawArgs, res.Verified)
 	e.record(tool, dec.RuleID, plain, res.PendingID)
 	if tool == "offer_safe_callback" && res.Data["offered"] == true {
 		str := func(k string) string { s, _ := res.Data[k].(string); return s }
@@ -288,6 +289,24 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 		e.verdict = parseVerdict(plain, e.facts())
 	}
 	return res.JSON(), nil
+}
+
+// raiseVerified moves handles a tool confirmed against a vetted source from
+// untrusted to verified. Only handles change: a literal the planner typed has
+// nowhere to keep the new level. Trusted values are never lowered, and
+// verified still unlocks nothing the policy reserves for trusted.
+func (e *Env) raiseVerified(callID, tool string, rawArgs map[string]string, args []string) {
+	for _, k := range args {
+		h := strings.TrimSpace(rawArgs[k])
+		v, ok := e.values[h]
+		if !strings.HasPrefix(h, "$") || !ok || v.Trust != taint.Untrusted {
+			continue
+		}
+		v.Trust = taint.Verified
+		v.Sources = append(append([]taint.Source{}, v.Sources...), taint.Source{Kind: "tool:" + tool, ID: callID})
+		e.values[h] = v
+		e.a.bus.Emit(e.runID, "trust.raised", map[string]any{"call_id": callID, "tool": tool, "handle": h, "from": taint.Untrusted, "to": taint.Verified})
+	}
 }
 
 func handleOrLiteral(raw string) string {

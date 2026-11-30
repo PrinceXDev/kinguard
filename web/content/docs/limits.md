@@ -47,7 +47,7 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 | Unfreeze, unblock, un-quarantine as model tools | The model cannot undo anything. A guardian can, through `POST /api/ledger/{id}/undo`; unfreezing a card needs a fresh passkey tap. |
 | Blocklist enforcement | `block_sender` records senders, but ingest does not check the list. |
 | Quarantine in the mailbox | `quarantine_message` sets a status in Kinguard's database; Mailpit is unchanged. |
-| `verified` trust | Defined and ranked, but nothing produces it. |
+| `verified` trust | Only phone numbers are ever raised to it, and only for organisations in the vetted directory. It unlocks no extra tool. |
 | Signed decisions beyond freezes | Each guardian has their own passkey, and approving a freeze or unfreezing a card is signed. Reject, undo of a block or quarantine, forget, purge and re-arm use the signed-in session: attributed to the person, not individually signed. See [Guardian passkeys](/docs/passkeys). |
 | Passkey attestation | Attestation is `none`: Kinguard does not check what kind of device holds a passkey. Enrolment is gated by a guardian's one-time invite instead. |
 | Nonce-based style CSP | Scripts use a per-request nonce, but the dashboard CSP still allows `'unsafe-inline'` styles. |

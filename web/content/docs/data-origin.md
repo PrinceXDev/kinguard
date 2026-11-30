@@ -14,14 +14,24 @@ Code: `internal/taint/value.go`, used by `internal/agent/env.go` and `internal/p
 | Level | Meaning in code | Produced today by |
 |---|---|---|
 | `trusted` | Guardian-authored config: the family list and the cards | `$family.<key>`, `$card.<key>`, and `$msg.id` (a system value) |
-| `verified` | A result from an allowlisted lookup | **nothing yet**; the level is defined and ranked but no code path creates it |
+| `verified` | A message value confirmed by a vetted source | a `$m.phone_numbers[i]` handle that `find_official_contact` or `check_official_number` matched against a vetted organisation's directory entry or own site |
 | `untrusted` | Anything inside an incoming message, or written by a model | every reader field, `$msg.sender`, every literal the planner types |
 
 From weakest to strongest: `untrusted` (rank 0), `verified` (rank 1), `trusted` (rank 2).
 
-:::note Verified is reserved
-`verified` exists for a future source such as a vetted web lookup of official contacts. Today the policy never accepts it for anything that `untrusted` cannot also do. The policy test "alert verified is still not family" checks that a `verified` recipient is still denied for `alert_family`.
+:::note Verified unlocks nothing
+`verified` says "this number really is the organisation's", which is useful evidence and shows blue in the dashboard. The policy never accepts it for anything that `untrusted` cannot also do: the tests "alert verified is still not family" and "callback verified number is still forbidden" check that alerts and callbacks still need `trusted`.
 :::
+
+## How a value becomes verified
+
+A tool cannot set trust itself. It names the arguments it confirmed (`Result.Verified`), and `Env.Call` raises those handles after the call succeeds:
+
+- only handles move, never a literal the planner typed;
+- only `untrusted` moves up to `verified`; `trusted` is never lowered;
+- the value gains a `tool:<name>` source with the call id, and a `trust.raised` event goes to the audit log.
+
+Only two tools ever name an argument, and only for organisations in the guardian's vetted directory: `find_official_contact` (the message's phone equals a directory phone) and `check_official_number` (the number is in the directory, or on a page of the organisation's vetted domain). A match found on the open web never verifies, because the message picked the search. See [Web evidence](/docs/web-evidence).
 
 ## What a value looks like
 
@@ -46,8 +56,7 @@ type Source struct {
 | `system` | trusted | `$msg.id` |
 | `family_config` | trusted | every `$family.*` and `$card.*` handle |
 | `planner` | untrusted | any literal argument the planner writes, and unknown handles |
-
-The comment in the code also lists `tool:<name>` as a source kind, but tool results are not turned into handles today, so no value has that source yet.
+| `tool:<name>` | verified | added to a handle when that tool confirmed it against a vetted source |
 
 ## Weakest wins
 

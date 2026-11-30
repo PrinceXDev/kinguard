@@ -38,10 +38,10 @@ type PartnerConfig struct {
 	AppName     string // sent as X-Keenable-Title on keyless calls
 }
 
-const (
-	keenableBase = "https://api.keenable.ai"
-	aktaBase     = "https://api.akta.pro/api/v1"
-)
+const aktaBase = "https://api.akta.pro/api/v1"
+
+// keenableBase is a var so tests can point it at a local server.
+var keenableBase = "https://api.keenable.ai"
 
 var partnerClient = &http.Client{Timeout: 8 * time.Second}
 
@@ -108,6 +108,22 @@ func (t officialNumber) Run(ctx context.Context, c Call) (Result, error) {
 		// The directory is curated by the guardian, not chosen by the message,
 		// so here a match really does mean something.
 		data["evidence_direction"] = "both"
+		if data["number_published_on_site"] == true {
+			return verifiedResult(data), nil
+		}
+		// The directory lists few numbers. The organisation's own site, on a
+		// domain the guardian vetted, can confirm one the directory lacks. It
+		// only ever adds a match: a miss there keeps the directory's answer.
+		if !t.offline && len(domains) > 0 {
+			if site, n, hit := t.onVettedSite(ctx, org, num, domains); hit {
+				data["site"] = site
+				data["numbers_found"] = n
+				data["number_published_on_site"] = true
+				data["conclusive"] = true
+				data["source"] = "vetted-site"
+				return verifiedResult(data), nil
+			}
+		}
 		return Result{Data: data, Summary: summarise(data)}, nil
 	}
 	if t.offline {
@@ -116,7 +132,7 @@ func (t officialNumber) Run(ctx context.Context, c Call) (Result, error) {
 		return Result{Data: data, Summary: "offline: official site not checked"}, nil
 	}
 
-	site, pageURL, err := t.search(ctx, org)
+	site, pageURL, err := t.search(ctx, org, nil)
 	if err != nil || site == "" {
 		data["ok"] = false
 		data["reason"] = reasonOf(err, "no official site found")
@@ -149,10 +165,33 @@ func (t officialNumber) Run(ctx context.Context, c Call) (Result, error) {
 	return Result{Data: data, Summary: summarise(data)}, nil
 }
 
+// onVettedSite reads the organisation's contact page, but only from a domain
+// in its vetted directory entry, and reports a conclusive match. The search
+// still uses the message's org name, so the allowlist is what makes a hit
+// mean something: a scammer cannot publish on the real bank's domain.
+func (t officialNumber) onVettedSite(ctx context.Context, org, num string, domains []string) (site string, numbersFound int, hit bool) {
+	site, pageURL, err := t.search(ctx, org, domains)
+	if err != nil || site == "" {
+		return "", 0, false
+	}
+	found, err := t.numbersOn(ctx, pageURL)
+	if err != nil || len(found) == 0 {
+		return "", 0, false
+	}
+	return site, len(found), containsDigits(found, num)
+}
+
+// verifiedResult marks the number arg as confirmed by a vetted source.
+func verifiedResult(data map[string]any) Result {
+	data["verified"] = true
+	return Result{Data: data, Summary: summarise(data), Verified: []string{"number"}}
+}
+
 // search asks Keenable for the organisation's own contact page. It returns
 // the registrable host (what we report) and the exact page URL (what we read),
 // because a contact page lists numbers where a homepage usually does not.
-func (t officialNumber) search(ctx context.Context, org string) (host, page string, err error) {
+// With allowed set, only results on those exact domains are accepted.
+func (t officialNumber) search(ctx context.Context, org string, allowed []string) (host, page string, err error) {
 	body, _ := json.Marshal(map[string]any{
 		"query":       `"` + org + `" official website contact phone number`,
 		"max_results": 5,
@@ -170,11 +209,28 @@ func (t officialNumber) search(ctx context.Context, org string) (host, page stri
 		return "", "", err
 	}
 	for _, r := range out.Results {
-		if h := registrable(HostOf(r.URL)); h != "" && !isAggregator(h) {
-			return h, r.URL, nil
+		h := registrable(HostOf(r.URL))
+		if h == "" || isAggregator(h) {
+			continue
 		}
+		if allowed != nil && !onDomain(HostOf(r.URL), allowed) {
+			continue
+		}
+		return h, r.URL, nil
 	}
 	return "", "", nil
+}
+
+// onDomain reports whether host is one of domains or a subdomain of one.
+// A vetted entry like "e-zpassny.com" must not accept "e-zpassny.com.evil.io".
+func onDomain(host string, domains []string) bool {
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d != "" && (host == d || strings.HasSuffix(host, "."+d)) {
+			return true
+		}
+	}
+	return false
 }
 
 // numbersOn reads one page as markdown and returns the phone numbers on it.
@@ -349,6 +405,9 @@ func reasonOf(err error, fallback string) string {
 
 func summarise(d map[string]any) string {
 	site := fmt.Sprint(d["site"])
+	if v, _ := d["verified"].(bool); v {
+		return "the number is published by " + site + " (vetted source): verified"
+	}
 	if ok, _ := d["number_published_on_site"].(bool); ok {
 		return "the number does appear on " + site + " (proves nothing on its own)"
 	}

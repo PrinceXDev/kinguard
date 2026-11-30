@@ -53,6 +53,10 @@ type Result struct {
 	Summary string         `json:"summary"`
 	// PendingID is set when a two-phase action was prepared.
 	PendingID string `json:"pending_id,omitempty"`
+	// Verified names the args this call confirmed against a guardian-vetted
+	// source. The run raises those handles from untrusted to verified; only a
+	// vetted organisation's directory entry or its own site may set this.
+	Verified []string `json:"-"`
 }
 
 func (r Result) JSON() string {

@@ -23,6 +23,8 @@ const summary = (e: KgEvent): string => {
       return `${d.state}  $${(d.cost_usd ?? 0).toFixed(4)}`;
     case "kill.engaged":
       return `by ${d.by}, ${d.rolled_back} prepared action(s) rolled back`;
+    case "trust.raised":
+      return `${d.handle} ${d.from} → ${d.to} by ${d.tool}`;
     default:
       return "";
   }

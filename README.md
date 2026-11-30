@@ -337,7 +337,7 @@ We would rather you hear these from us.
 - Guardians approve with their own passkeys, and `kgctl verify-approvals` proves who signed each approval and unfreeze from the log alone. Until the first guardian enrols, the shared token still approves; after that it only pulls the kill switch. Attestation is `none` (enrolment is gated by a guardian's one-time invite instead), passkeys are tied to the dashboard's host name (changing it means enrolling again), and outside `localhost` the dashboard needs HTTPS. Reject, undo of a block or quarantine, and the other decisions use the signed-in session: attributed, but not individually signed. Only approving a freeze and unfreezing a card need a fresh tap.
 - The audit log catches edits, reorders and deletions anywhere, including lines cut off the end: the head is anchored into `traces/anchor.jsonl` every 50 lines and on shutdown, and `verify-audit` must still reach the newest anchor. The signing key lives on the same machine as both files, so an attacker holding the key can still re-sign both; copy a head hash from `GET /api/audit/head` somewhere else to close that too.
 - `KG_VIEW_TOKEN` is one shared read-only secret, not a per-person login.
-- The `verified` trust level is defined but nothing produces it yet; values are `trusted` or `untrusted`.
+- A message number becomes `verified` only when it matches a vetted organisation's directory entry or a page on that organisation's vetted domain. `verified` unlocks nothing extra: callbacks and alerts still need `trusted`.
 
 </details>
 
