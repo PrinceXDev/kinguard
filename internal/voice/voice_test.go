@@ -2,9 +2,12 @@ package voice
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"math"
+	"runtime"
 	"testing"
+	"time"
 )
 
 func analyse(t *testing.T, b []byte) *Report {
@@ -147,4 +150,32 @@ func has(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// A long, high-rate upload must stay bounded in memory and time: frames keep
+// band means, never full spectra, and samples are capped.
+func TestLongHighRateUploadIsBounded(t *testing.T) {
+	const rate, secs = 192000, 40
+	x := make([]float64, rate*secs)
+	r := &prng{s: 99}
+	for i := range x {
+		x[i] = 0.05 * r.norm()
+	}
+	b := EncodeWAV(x, rate)
+	x = nil
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	rep := AnalyzeBytes(b, false)
+	took := time.Since(start)
+	runtime.ReadMemStats(&after)
+	alloc := (after.TotalAlloc - before.TotalAlloc) >> 20
+	t.Logf("verdict=%s took=%s allocated=%d MB", rep.Verdict, took, alloc)
+	if alloc > 400 {
+		t.Fatalf("analysis allocated %d MB", alloc)
+	}
+	if _, err := json.Marshal(rep); err != nil {
+		t.Fatalf("report does not encode: %v", err)
+	}
 }

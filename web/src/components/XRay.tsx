@@ -103,7 +103,7 @@ const XRay = ({ run }: { run?: Run }) => {
         ))}
         {run?.voice && (
           <Link
-            href="/dashboard/voice"
+            href={run.messageId ? `/dashboard/voice?message=${encodeURIComponent(run.messageId)}` : "/dashboard/voice"}
             className="ml-auto rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold"
             style={VOICE_STYLE[run.voice.verdict] ?? VOICE_STYLE.inconclusive}
             title={`Voice checks: ${run.voice.flagged.join(", ") || "nothing flagged"}`}

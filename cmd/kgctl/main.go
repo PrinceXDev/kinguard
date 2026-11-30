@@ -50,7 +50,7 @@ const usage = `kgctl - Kinguard operator CLI
   kgctl mail <file>...       deliver email fixtures to the Mailpit sandbox over SMTP (real ingest path)
   kgctl voice <file.wav>...  check recordings for signs of a cloned or synthetic voice (offline)
   kgctl voice-fixtures [dir] [--bench N]  write the lab voice samples (default web/public/voice)
-  kgctl voice-bench <dir>    score <dir>/real and <dir>/fake recordings, write tests/voice-bench.*
+  kgctl voice-bench [--strict] <dir>  score <dir>/real and <dir>/fake recordings, write tests/voice-bench.*
 
 Env: KG_API (default http://127.0.0.1:8080), KG_GUARDIAN_TOKEN, KG_DATA_DIR, KG_TRACES_DIR,
      KEENABLE_API_KEY (optional), AKTA_API_KEY (optional)`

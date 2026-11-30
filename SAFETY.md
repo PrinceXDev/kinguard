@@ -34,6 +34,9 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 | Alert flood buries the real alert | Per-person hourly alert budget with a digest | `internal/agent/digest.go` |
 | Stolen shared token | Once a guardian has a passkey, the token can only pull the kill switch; approvals are signed per person | `internal/passkey`, `internal/server/passkeys.go` |
 | Message bodies leaking | AES-256-GCM in SQLite; audit stores only hash and length; optional `KG_RETENTION` | `internal/store`, `EmitSplit` |
+| Cloned voice on a spoofed family caller ID | Audio checks in Go (no model hears it); a likely-cloned voice is refused as family, the number is never blocked, the real relative is asked; Cedar forbids a `safe` verdict | `internal/voice`, `internal/tools/investigate.go`, Cedar `no-safe-verdict-for-cloned-voice` |
+| Hostile or huge audio upload | Auth before the body is read; 34 MB body, 24 MB / 3 min / 8.64 M samples analysed; band summaries instead of full spectra; 2 analyses at once; unreadable audio is `inconclusive`, never safe | `internal/server/voice.go`, `internal/voice/wav.go`, `internal/voice/dsp.go` |
+| Voicemail recordings leaking | Raw audio never stored; audit log keeps scores only; spectrogram sealed and cleared by the retention purge | `internal/agent/voice.go`, `internal/store/voice.go`, `internal/store/retention.go` |
 | Real money | There is none. The bank is a mock; a real freeze needs a bank partner | `internal/tools/act.go` |
 | Messaging real people | Only family members in `config/family.json`, text from Go templates, hourly budget. Demo output goes to `data/outbox.jsonl` unless a Telegram token is set | `internal/tools/notify.go`, `internal/tools/templates.go` |
 

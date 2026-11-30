@@ -39,22 +39,25 @@ const maxVoiceBody = 34 << 20 // base64 of voice.MaxBytes plus JSON
 
 func (s *Server) readVoice(w http.ResponseWriter, r *http.Request) (voiceUpload, *voice.Report, bool) {
 	var u voiceUpload
+	// Take a slot before reading the body: a waiting request then holds no
+	// decoded audio, so a burst of large uploads cannot pile up in memory.
+	select {
+	case voiceSlots <- struct{}{}:
+	case <-time.After(2 * time.Second):
+		jsonErr(w, http.StatusServiceUnavailable, "voice analysis is busy, try again")
+		return u, nil, false
+	}
+	defer func() { <-voiceSlots }()
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxVoiceBody)).Decode(&u); err != nil {
 		jsonErr(w, http.StatusBadRequest, "bad JSON or file too large (limit 24 MB of audio)")
 		return u, nil, false
 	}
 	raw, err := base64.StdEncoding.DecodeString(u.AudioB64)
+	u.AudioB64 = "" // let the encoded copy go before analysis allocates
 	if err != nil || len(raw) == 0 {
 		jsonErr(w, http.StatusBadRequest, "audio_b64 must be a base64 WAV file")
 		return u, nil, false
 	}
-	select {
-	case voiceSlots <- struct{}{}:
-	case <-time.After(5 * time.Second):
-		jsonErr(w, http.StatusServiceUnavailable, "voice analysis is busy, try again")
-		return u, nil, false
-	}
-	defer func() { <-voiceSlots }()
 	return u, voice.AnalyzeBytes(raw, u.Source == "transcoded" || u.Source == "mic"), true
 }
 
@@ -96,6 +99,7 @@ func (s *Server) voiceAnalyze(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, "store error")
 		return
 	}
+	s.Store.PruneLabChecks(store.MaxLabChecks)
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "report": rep})
 }
 
@@ -227,16 +231,30 @@ type voiceStats struct {
 		ActedOn     int `json:"acted_on"`
 		FlaggedSafe int `json:"flagged_safe"`
 		Pending     int `json:"pending"`
+		Stopped     int `json:"stopped"` // run killed or failed before a verdict
+
 	} `json:"agent"`
 	Timeline []dayCount `json:"timeline"`
 }
 
+// voiceStats reads voicemail and lab checks separately, so lab uploads can
+// never push voicemail rows out of the window, and takes the agent outcome
+// counts (including the must-stay-zero flagged_safe) from SQL over every row.
 func (s *Server) voiceStats() (voiceStats, error) {
-	rows, err := s.Store.VoiceChecks(1000)
+	vm, err := s.Store.VoiceChecksBy("voicemail", 2000)
 	if err != nil {
 		return voiceStats{}, err
 	}
-	return computeVoiceStats(rows, time.Now()), nil
+	lab, err := s.Store.VoiceChecksBy("lab", store.MaxLabChecks)
+	if err != nil {
+		return voiceStats{}, err
+	}
+	st := computeVoiceStats(append(vm, lab...), time.Now())
+	if c, err := s.Store.VoiceOutcomes(); err == nil {
+		st.Agent.Voicemails, st.Agent.Flagged, st.Agent.ActedOn = c.Voicemails, c.Flagged, c.ActedOn
+		st.Agent.FlaggedSafe, st.Agent.Pending, st.Agent.Stopped = c.FlaggedSafe, c.Pending, c.Stopped
+	}
+	return st, nil
 }
 
 func computeVoiceStats(rows []store.VoiceRow, now time.Time) voiceStats {
@@ -311,6 +329,8 @@ func computeVoiceStats(rows []store.VoiceRow, now time.Time) voiceStats {
 					}
 				case "":
 					st.Agent.Pending++
+				default:
+					st.Agent.Stopped++
 				}
 			}
 		}

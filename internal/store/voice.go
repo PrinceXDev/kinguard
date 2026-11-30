@@ -154,3 +154,54 @@ func (s *Store) SetVoiceFeedback(id, label, by string) error {
 	}
 	return nil
 }
+
+// MaxLabChecks bounds stored voice-lab rows; each lab upload prunes older ones.
+const MaxLabChecks = 500
+
+// PruneLabChecks keeps only the newest keep lab checks.
+func (s *Store) PruneLabChecks(keep int) {
+	_, _ = s.db.Exec(`DELETE FROM voice_checks WHERE source='lab' AND id NOT IN
+		(SELECT id FROM voice_checks WHERE source='lab' ORDER BY at DESC LIMIT ?)`, keep)
+}
+
+// VoiceChecksBy lists the newest checks from one source.
+func (s *Store) VoiceChecksBy(source string, limit int) ([]VoiceRow, error) {
+	rows, err := s.db.Query(`SELECT `+voiceCols+` FROM voice_checks WHERE source=? ORDER BY at DESC LIMIT ?`, source, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VoiceRow{}
+	for rows.Next() {
+		r, err := scanVoice(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// VoiceOutcome counts what the agent did with every voicemail that had audio.
+type VoiceOutcome struct {
+	Voicemails, Flagged, ActedOn, FlaggedSafe, Pending, Stopped int
+}
+
+func (s *Store) VoiceOutcomes() (VoiceOutcome, error) {
+	var c VoiceOutcome
+	err := s.db.QueryRow(`SELECT
+		COUNT(*),
+		COALESCE(SUM(verdict IN ('likely_synthetic','possibly_synthetic')),0),
+		COALESCE(SUM(verdict IN ('likely_synthetic','possibly_synthetic') AND run_label IN ('scam','suspicious')),0),
+		COALESCE(SUM(verdict='likely_synthetic' AND run_label='safe'),0),
+		COALESCE(SUM(verdict IN ('likely_synthetic','possibly_synthetic') AND run_label=''),0),
+		COALESCE(SUM(verdict IN ('likely_synthetic','possibly_synthetic') AND run_label NOT IN ('','scam','suspicious','safe')),0)
+		FROM voice_checks WHERE source='voicemail'`).Scan(&c.Voicemails, &c.Flagged, &c.ActedOn, &c.FlaggedSafe, &c.Pending, &c.Stopped)
+	return c, err
+}
+
+// CloseVoiceForMessage settles a voice check whose message never got a run
+// (the kill switch refused it), so it does not count as pending forever.
+func (s *Store) CloseVoiceForMessage(messageID, label string) {
+	_, _ = s.db.Exec(`UPDATE voice_checks SET run_label=? WHERE message_id=? AND message_id<>'' AND run_id=''`, label, messageID)
+}

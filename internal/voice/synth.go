@@ -113,7 +113,7 @@ func syllable(out []float64, pos, length int, f0 float64, v [3]float64, rate flo
 	buf := make([]float64, length)
 	t := 0.0
 	for t < float64(length) {
-		period := rate / f0 * (1 + st.jitter*r.norm())
+		period := math.Max(1, rate/f0*(1+st.jitter*r.norm())) // always advances
 		amp := 1 + st.shimmer*r.norm()
 		i := int(t)
 		if i < length {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/Logo";
 import RecentChecks from "@/components/voice/RecentChecks";
 import VoiceAnalytics from "@/components/voice/VoiceAnalytics";
@@ -29,6 +29,9 @@ const VoicePage = () => {
   // Refresh whenever a voice event arrives on the live stream.
   const tick = state.log.findLast((e) => e.type === "voice.checked" || e.type === "voice.feedback" || e.type === "run.finished")?.seq ?? 0;
 
+  // Deep links: ?check=<id> opens one check; ?message=<id> opens the check of
+  // a voicemail (the main dashboard's voice badge links here). Followed once.
+  const linked = useRef(false);
   const load = useCallback(() => {
     fetchVoiceStats()
       .then((s) => {
@@ -37,7 +40,15 @@ const VoicePage = () => {
       })
       .catch(() => setLocked(true));
     fetchVoiceChecks()
-      .then(setRows)
+      .then((list) => {
+        setRows(list);
+        if (linked.current) return;
+        const q = new URLSearchParams(window.location.search);
+        const id = q.get("check") ?? list.find((r) => r.message_id === q.get("message"))?.id;
+        if (!id) return;
+        linked.current = true;
+        return fetchVoiceCheck(id).then((row) => setSelected({ report: { ...row.report, viz: row.viz }, title: row.sender || row.source, id }));
+      })
       .catch(() => {});
   }, []);
 
@@ -57,7 +68,7 @@ const VoicePage = () => {
     return false;
   }, []);
 
-  const select = async (id: string) => {
+  const select = useCallback(async (id: string) => {
     try {
       const row = await fetchVoiceCheck(id);
       setSelected({ report: { ...row.report, viz: row.viz }, title: row.sender || row.source, id });
@@ -65,7 +76,8 @@ const VoicePage = () => {
     } catch (e) {
       flash((e as Error).message);
     }
-  };
+  }, []);
+
 
   return (
     <main className="mx-auto flex max-w-[1600px] flex-col gap-4 p-4 lg:p-6">

@@ -129,3 +129,22 @@ func TestVoiceCheckIsRecordedWithRunLabel(t *testing.T) {
 		t.Fatalf("sealed picture not readable: %v", err)
 	}
 }
+
+// A blocked sender's voicemail is closed without a model call; its voice
+// check must still end linked to that run, not stay "pending".
+func TestBlockedSenderVoiceCheckIsClosed(t *testing.T) {
+	a := build(t, false)
+	if _, err := a.Agent.Handle(extract.Message{ID: "vb1", Channel: "voicemail", From: "+1 555 013 4444",
+		Body: "Grandma it's me, I'm in jail. Buy gift cards and don't tell Mum."}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.Agent.Handle(extract.Message{ID: "vb2", Channel: "voicemail", From: "+1 555 013 4444",
+		Body: "It's me again, please hurry.", Voice: cloneReport(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := a.Store.VoiceChecks(10)
+	if len(rows) != 1 || rows[0].RunID != out.RunID || rows[0].RunLabel != "scam" {
+		t.Fatalf("voice row %+v run %s", rows, out.RunID)
+	}
+}

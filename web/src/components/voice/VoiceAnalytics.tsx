@@ -324,6 +324,7 @@ const Outcomes = ({ s }: { s: VoiceStats }) => {
           </div>
         ))}
         {a.pending > 0 && <p className="text-xs text-muted">{a.pending} still being checked.</p>}
+        {a.stopped > 0 && <p className="text-xs text-muted">{a.stopped} stopped before a verdict (kill switch or failure); the message stays held.</p>}
         <div className={`mt-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${a.flagged_safe ? "border-red-400/60 text-red-300" : "border-emerald-400/40 text-emerald-300"}`}>
           <span aria-hidden>{a.flagged_safe ? "▲" : "✓"}</span>
           <span>

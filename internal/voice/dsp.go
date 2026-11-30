@@ -58,7 +58,9 @@ type frame struct {
 	rms      float64   // linear RMS
 	flat     float64   // spectral flatness 0..1 (1 = white noise)
 	hfRatio  float64   // share of energy above 2 kHz
-	power    []float64 // power spectrum (bins 0..N/2)
+	ltas     []float32 // mean power per long-term-spectrum point (ltasPoints)
+	bands    []float32 // mean power per picture row (vizRows)
+	core     float64   // mean power in the 300-3000 Hz speech band
 	speech   bool
 	f0       float64 // Hz, 0 = unvoiced
 	aperiod  float64 // YIN aperiodicity at the chosen lag (lower = cleaner)
@@ -67,7 +69,67 @@ type frame struct {
 
 const hopSec = 0.010
 
-// analyseFrames computes level and spectrum for each hop.
+// bandGrid maps FFT bins onto a few dozen mel-spaced bands. Frames keep only
+// these band means, never the full spectrum: a 3-minute 192 kHz upload would
+// otherwise hold gigabytes of per-frame spectra.
+type bandGrid struct {
+	hz     []float64 // band centre (LTAS) or lower edge (picture; one extra upper edge)
+	k0, k1 []int     // FFT bin range [k0, k1)
+}
+
+const (
+	ltasPoints = 96
+	vizRows    = 64
+)
+
+// ltasGrid: 96 mel-spaced points, each averaging bins within ±100 Hz.
+func ltasGrid(rate, n int) bandGrid {
+	binHz := float64(rate) / float64(n)
+	bins := n/2 + 1
+	lo, hi := mel(60), mel(float64(rate)/2)
+	var g bandGrid
+	for i := 0; i < ltasPoints; i++ {
+		f := imel(lo + (hi-lo)*float64(i)/float64(ltasPoints-1))
+		k0 := max(0, int((f-100)/binHz))
+		k1 := min(bins, int((f+100)/binHz)+1)
+		if k1 <= k0 {
+			k0, k1 = min(bins-1, int(f/binHz)), min(bins, int(f/binHz)+1)
+		}
+		g.hz, g.k0, g.k1 = append(g.hz, f), append(g.k0, k0), append(g.k1, k1)
+	}
+	return g
+}
+
+// vizGrid: 64 mel-spaced rows between 60 Hz and Nyquist.
+func vizGrid(rate, n int) bandGrid {
+	binHz := float64(rate) / float64(n)
+	bins := n/2 + 1
+	lo, hi := mel(60), mel(float64(rate)/2)
+	var g bandGrid
+	for i := 0; i <= vizRows; i++ {
+		g.hz = append(g.hz, imel(lo+(hi-lo)*float64(i)/vizRows))
+	}
+	for r := 0; r < vizRows; r++ {
+		k0 := min(bins-1, int(g.hz[r]/binHz))
+		k1 := min(bins, max(k0+1, int(g.hz[r+1]/binHz)))
+		g.k0, g.k1 = append(g.k0, k0), append(g.k1, k1)
+	}
+	return g
+}
+
+func (g bandGrid) reduce(p []float64) []float32 {
+	out := make([]float32, len(g.k0))
+	for i := range g.k0 {
+		var s float64
+		for k := g.k0[i]; k < g.k1[i]; k++ {
+			s += p[k]
+		}
+		out[i] = float32(s / float64(g.k1[i]-g.k0[i]))
+	}
+	return out
+}
+
+// analyseFrames computes level and band spectrum for each hop.
 func analyseFrames(a *Audio) ([]frame, int) {
 	rate := a.Rate
 	n := nextPow2(int(0.032 * float64(rate)))
@@ -77,7 +139,9 @@ func analyseFrames(a *Audio) ([]frame, int) {
 	x := a.Samples
 	var frames []frame
 	re, im := make([]float64, n), make([]float64, n)
+	p := make([]float64, n/2+1) // reused: only band means survive the frame
 	binHz := float64(rate) / float64(n)
+	lg, vg := ltasGrid(rate, n), vizGrid(rate, n)
 	for start := 0; start+n <= len(x); start += hop {
 		var sum float64
 		zeros := 0
@@ -91,13 +155,18 @@ func analyseFrames(a *Audio) ([]frame, int) {
 		}
 		rms := math.Sqrt(sum / float64(n))
 		fft(re, im)
-		p := make([]float64, n/2+1)
-		var tot, hf, logSum float64
+		var tot, hf, logSum, core float64
+		coreN := 0
 		for k := range p {
 			p[k] = re[k]*re[k] + im[k]*im[k]
 			tot += p[k]
-			if float64(k)*binHz >= 2000 {
+			f := float64(k) * binHz
+			if f >= 2000 {
 				hf += p[k]
+			}
+			if f >= 300 && f <= 3000 {
+				core += p[k]
+				coreN++
 			}
 			logSum += math.Log(p[k] + 1e-20)
 		}
@@ -106,7 +175,10 @@ func analyseFrames(a *Audio) ([]frame, int) {
 		if mean > 1e-18 {
 			flat = math.Exp(logSum/float64(len(p))) / mean
 		}
-		f := frame{db: toDB(rms), rms: rms, flat: flat, power: p}
+		f := frame{db: toDB(rms), rms: rms, flat: flat, ltas: lg.reduce(p), bands: vg.reduce(p)}
+		if coreN > 0 {
+			f.core = core / float64(coreN)
+		}
 		if tot > 0 {
 			f.hfRatio = hf / tot
 		}

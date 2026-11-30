@@ -137,7 +137,7 @@ export type VoiceStats = {
     auc: number;
     roc: { threshold: number; tpr: number; fpr: number }[] | null;
   };
-  agent: { voicemails: number; flagged: number; acted_on: number; flagged_safe: number; pending: number };
+  agent: { voicemails: number; flagged: number; acted_on: number; flagged_safe: number; pending: number; stopped: number };
   timeline: { day: string; likely_synthetic: number; possibly_synthetic: number; no_signs: number; inconclusive: number }[];
 };
 
@@ -174,6 +174,10 @@ export const sendVoicemail = (audio_b64: string, source: Source, from: string, t
 export const voiceFeedback = (id: string, label: "real" | "clone" | "") => guardianPost(`/api/voice/checks/${encodeURIComponent(id)}/feedback`, { label });
 
 // ---- audio plumbing ----------------------------------------------------------
+
+// MAX_CLIP_SEC keeps browser-made WAVs under the server's body limit (and its
+// 3-minute analysis window), whatever rate the browser decoded or recorded at.
+export const MAX_CLIP_SEC = 170;
 
 const toB64 = (buf: ArrayBuffer): string => {
   const bytes = new Uint8Array(buf);
@@ -216,10 +220,11 @@ export const fileToUpload = async (file: File): Promise<{ b64: string; source: S
   const ctx = new AudioContext();
   try {
     const audio = await ctx.decodeAudioData(buf.slice(0));
-    const mono = new Float32Array(audio.length);
+    const len = Math.min(audio.length, Math.floor(MAX_CLIP_SEC * audio.sampleRate));
+    const mono = new Float32Array(len);
     for (let c = 0; c < audio.numberOfChannels; c++) {
       const ch = audio.getChannelData(c);
-      for (let i = 0; i < ch.length; i++) mono[i] += ch[i] / audio.numberOfChannels;
+      for (let i = 0; i < len; i++) mono[i] += ch[i] / audio.numberOfChannels;
     }
     return { b64: toB64(encodeWav(mono, audio.sampleRate)), source: "transcoded" };
   } finally {
@@ -246,7 +251,12 @@ export class Recorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { noiseSuppression: false, echoCancellation: false, autoGainControl: false, channelCount: 1 },
     });
-    this.ctx = new AudioContext();
+    try {
+      this.ctx = new AudioContext();
+    } catch (e) {
+      this.stream.getTracks().forEach((t) => t.stop()); // don't leave the mic on
+      throw e;
+    }
     const src = this.ctx.createMediaStreamSource(this.stream);
     // ScriptProcessor is deprecated but universally available, and needs no
     // separate worklet file for a one-shot capture.
@@ -262,17 +272,28 @@ export class Recorder {
     this.node.connect(this.ctx.destination);
   }
 
+  // abort releases the microphone and drops what was captured (page left
+  // mid-recording); the browser's recording indicator goes off at once.
+  abort() {
+    this.node?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    void this.ctx?.close().catch(() => {});
+    this.chunks = [];
+  }
+
   async stop(): Promise<{ b64: string; source: Source; seconds: number }> {
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     const rate = this.ctx?.sampleRate ?? 48000;
     await this.ctx?.close();
-    const n = this.chunks.reduce((a, c) => a + c.length, 0);
+    const n = Math.min(this.chunks.reduce((a, c) => a + c.length, 0), Math.floor(MAX_CLIP_SEC * rate));
     const all = new Float32Array(n);
     let o = 0;
     for (const c of this.chunks) {
-      all.set(c, o);
-      o += c.length;
+      if (o >= n) break;
+      const part = c.subarray(0, n - o);
+      all.set(part, o);
+      o += part.length;
     }
     this.chunks = [];
     return { b64: toB64(encodeWav(all, rate)), source: "mic", seconds: n / rate };

@@ -452,7 +452,12 @@ func naChecks() []Check {
 	return out
 }
 
+// round also guards JSON: encoding/json refuses NaN and ±Inf, and one bad
+// value would lose the whole report.
 func round(v float64, d int) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
 	p := math.Pow(10, float64(d))
 	return math.Round(v*p) / p
 }
@@ -460,55 +465,27 @@ func round(v float64, d int) float64 {
 // longTermSpectrum averages speech-frame power on a mel-like grid of 96
 // points and expresses it relative to the core speech band.
 func longTermSpectrum(fr []frame, n, rate int) (ltas, hz []float64, ref float64) {
-	bins := n/2 + 1
-	avg := make([]float64, bins)
+	avg := make([]float64, ltasPoints)
+	var core float64
 	cnt := 0
 	for _, f := range fr {
-		if !f.speech {
+		if !f.speech || len(f.ltas) != ltasPoints {
 			continue
 		}
-		for k, p := range f.power {
-			avg[k] += p
+		for i, p := range f.ltas {
+			avg[i] += float64(p)
 		}
+		core += f.core
 		cnt++
 	}
 	if cnt == 0 {
 		return nil, nil, 0
 	}
-	binHz := float64(rate) / float64(n)
-	db := make([]float64, bins)
-	for k := range avg {
-		db[k] = 10 * math.Log10(avg[k]/float64(cnt)+1e-20)
-	}
-	var rs float64
-	var rc int
-	for k := range db {
-		if f := float64(k) * binHz; f >= 300 && f <= 3000 {
-			rs += db[k]
-			rc++
-		}
-	}
-	ref = rs / math.Max(1, float64(rc))
-	const pts = 96
-	nyq := float64(rate) / 2
-	lo, hi := mel(60), mel(nyq)
-	for i := 0; i < pts; i++ {
-		f := imel(lo + (hi-lo)*float64(i)/float64(pts-1))
-		// average bins within ±100 Hz
-		var s float64
-		var c int
-		for k := int((f - 100) / binHz); k <= int((f+100)/binHz); k++ {
-			if k >= 0 && k < bins {
-				s += db[k]
-				c++
-			}
-		}
-		if c == 0 {
-			k := int(math.Min(float64(bins-1), f/binHz))
-			s, c = db[k], 1
-		}
-		hz = append(hz, round(f, 0))
-		ltas = append(ltas, round(s/float64(c)-ref, 1))
+	ref = 10 * math.Log10(core/float64(cnt)+1e-20)
+	g := ltasGrid(rate, n)
+	for i := range avg {
+		hz = append(hz, round(g.hz[i], 0))
+		ltas = append(ltas, round(10*math.Log10(avg[i]/float64(cnt)+1e-20)-ref, 1))
 	}
 	return ltas, hz, ref
 }
@@ -555,8 +532,6 @@ type vizData struct {
 	pauses       []Pause
 }
 
-const vizRows = 64
-
 func buildViz(a *Audio, fr []frame, n int, d *vizData, ft func(int) float64) *Viz {
 	cols := len(fr)
 	if cols > 240 {
@@ -565,15 +540,9 @@ func buildViz(a *Audio, fr []frame, n int, d *vizData, ft func(int) float64) *Vi
 	if cols == 0 {
 		return nil
 	}
-	nyq := float64(a.Rate) / 2
-	lo, hi := mel(60), mel(nyq)
-	edges := make([]float64, vizRows+1)
-	for i := range edges {
-		edges[i] = imel(lo + (hi-lo)*float64(i)/vizRows)
-	}
-	binHz := float64(a.Rate) / float64(n)
+	g := vizGrid(a.Rate, n)
 	v := &Viz{Cols: cols, Rows: vizRows, Spec: make([]byte, vizRows*cols), Pitch: make([]float64, cols), Level: make([]float64, cols)}
-	for _, e := range edges {
+	for _, e := range g.hz {
 		v.BandHz = append(v.BandHz, round(e, 0))
 	}
 	cell := make([]float64, vizRows*cols)
@@ -597,15 +566,11 @@ func buildViz(a *Audio, fr []frame, n int, d *vizData, ft func(int) float64) *Vi
 		}
 		v.Level[c] = round(lvl, 1)
 		for r := 0; r < vizRows; r++ {
-			k0, k1 := int(edges[r]/binHz), int(edges[r+1]/binHz)
-			if k1 <= k0 {
-				k1 = k0 + 1
-			}
 			var s float64
 			var cnt int
 			for i := a0; i < a1 && i < len(fr); i++ {
-				for k := k0; k < k1 && k < len(fr[i].power); k++ {
-					s += fr[i].power[k]
+				if r < len(fr[i].bands) {
+					s += float64(fr[i].bands[r])
 					cnt++
 				}
 			}

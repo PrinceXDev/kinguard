@@ -107,8 +107,12 @@ type benchRow struct {
 // confusion matrix to tests/voice-bench.{json,md}. Drop real recordings and
 // real clones in those folders to measure the detector on your own audio.
 func voiceBench(args []string) error {
+	strict := len(args) > 0 && args[0] == "--strict"
+	if strict {
+		args = args[1:]
+	}
 	if len(args) != 1 {
-		return errors.New("usage: kgctl voice-bench <dir with real/ and fake/>")
+		return errors.New("usage: kgctl voice-bench [--strict] <dir with real/ and fake/>")
 	}
 	var rows []benchRow
 	for _, truth := range []string{"real", "fake"} {
@@ -163,6 +167,11 @@ func voiceBench(args []string) error {
 		return err
 	}
 	fmt.Print(b.String())
+	// --strict is for the lab fixtures (judge.sh): any miss there is a
+	// regression. On real recordings misses are expected and only reported.
+	if strict && (fn > 0 || fp > 0 || inc > 0) {
+		return fmt.Errorf("voice bench: %d missed, %d false alarms, %d inconclusive", fn, fp, inc)
+	}
 	return nil
 }
 

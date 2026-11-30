@@ -14,7 +14,7 @@
 
 ### The agent that guards your parents from scams, so you don't have to.
 
-**[Story](#the-story)** · **[See it](#see-it-work)** · **[Quick start](#quick-start)** · **[How it works](#how-it-works)** · **[Unattended](#built-to-be-left-alone)** · **[Prove it](#dont-trust-us-prove-it)** · **[Honest limits](#honest-limits)** · **[Docs](#docs)**
+**[Story](#the-story)** · **[See it](#see-it-work)** · **[Voice clones](#it-hears-voice-clones)** · **[Quick start](#quick-start)** · **[How it works](#how-it-works)** · **[Unattended](#built-to-be-left-alone)** · **[Prove it](#dont-trust-us-prove-it)** · **[Honest limits](#honest-limits)** · **[Docs](#docs)**
 
 </div>
 
@@ -66,7 +66,7 @@ The rule that makes it safe: **the agent may only alert people and freeze cards 
 
 <img src="docs/assets/gate.svg" alt="A number from a voicemail is denied by default, a family member from config is allowed" width="100%">
 
-The whole policy is [48 lines of Cedar](internal/policy/kinguard.cedar). Deny is the default. A tool call runs only if a permit matches and no forbid matches, and the context carries the **trust level of every argument**, never the argument text.
+The whole policy is [71 lines of Cedar rules](internal/policy/kinguard.cedar). Deny is the default. A tool call runs only if a permit matches and no forbid matches, and the context carries the **trust level of every argument**, never the argument text.
 
 </details>
 
@@ -90,6 +90,8 @@ The whole policy is [48 lines of Cedar](internal/policy/kinguard.cedar). Deny is
 | Set `KG_CHAOS_EXTRACT_FAIL_EVERY=1 KG_DEGRADE_AFTER=1` and run the demo                                 | The quarantined reader fails on every message. The agent **keeps checking them** on the rule-based path, logs `mode.changed`, and the header shows `degraded`. Same taint tags, same Cedar gate, same audit chain.                                                                                                              |
 | Set `KG_APPROVAL_TIMEOUT=45s`, get a card freeze prepared, then wait                                    | Nobody answers, so the agent decides alone: the freeze lapses, the quarantine and block stay, and `decision.autonomous` lands in the signed log. A timeout never commits.                                                                                                                                                       |
 | Stop the daemon mid-run with Ctrl+C and start it again                                                  | Boot recovery marks the run `interrupted` (never resumed), fails any commit caught half-done, and lapses windows that ran out while it was down. The gap is visible in the trace.                                                                                                                                               |
+| Open **Voice** (`/dashboard/voice`), pick **Cloned son on his real number**, press **Send to agent**    | Caller ID is Ravi's real number, the voice is cloned. Kinguard refuses to treat it as family, asks the real Ravi, gives Meera his number, and never blocks it. The Cedar rule `no-safe-verdict-for-cloned-voice` would refuse a `safe` verdict. |
+| `go run ./cmd/kgctl voice web/public/voice/lab-phone-clone.wav`                                         | The eight voice checks in the terminal, offline. An 8 kHz phone-line clone is still caught. |
 | `go run ./cmd/kgctl stats`                                                                              | `actions taken alone: N · human taps needed: N · NN% unattended`, computed from the ledger, not kept as a running total.                                                                                                                                                                                                        |
 
 </details>
@@ -111,6 +113,53 @@ Run it yourself in under 15 minutes with the [quick start](#quick-start).
 _All captures are real, from mock mode (`KG_MOCK_LLM=true`), $0._
 
 </details>
+
+---
+
+## It hears voice clones
+
+A clone needs about three seconds of someone's voice. Then the old "grandson in trouble" call sounds exactly like the grandson, and the caller ID can be spoofed to his real number. The transcript is word for word the same whether a person or a machine said it. So Kinguard also **listens to the audio**.
+
+<p align="center"><img src="docs/assets/voice-demo.gif" alt="Four voicemails through the voice X-ray: a cloned son on his real number is likely cloned, a real-sounding voice shows no signs, a cloned grandson over an 8 kHz phone line is still caught, and a file that is not audio is inconclusive" width="90%"></p>
+
+> **The rule: a flag lowers trust. A clean result proves nothing. Only calling the person back on a number you already know raises trust.**
+
+| | What it means in practice |
+|---|---|
+| **Listens locally** | Eight acoustic checks in plain Go (`internal/voice`): background hiss vs. digital silence, a bandwidth seam from upsampling, pitch and loudness micro-tremor, harmonic purity, intonation range, breathing, pause rhythm. No model hears the audio, so a recording cannot carry instructions to the agent. Nothing is uploaded. Raw audio is never stored. |
+| **Shows its work** | Every flag is a named measurement with a picture: spectrogram with the seam marked, pitch track, pause and breath strip, frequency profile. No black-box score. |
+| **Acts through policy** | A likely-cloned voice on a family caller ID is **not family**. The real relative is asked "did you call?", Meera gets that relative's configured number, the number is never blocked, and Cedar rule `no-safe-verdict-for-cloned-voice` refuses `safe`, even from a hijacked planner. |
+| **Survives a phone line** | On 8 kHz G.711 voicemail the checks a phone line would fake are switched off; the voice-production checks still carry the verdict. |
+| **Fails closed** | Too short, too quiet, or not audio is `inconclusive`: recorded as a failure, never counted as safe. |
+| **Measures itself** | The Voice tab charts checks per day, the score distribution, which checks fire and their false alarms, precision / recall / ROC from guardians' "real" or "clone" labels only, failure reasons and latency. `/metrics` exports `kinguard_voice_flagged_safe`, which must stay 0. |
+
+<details>
+<summary><b>Screenshots: the voice X-ray and the analytics</b></summary>
+<br>
+
+<img src="docs/assets/voice-xray.png" alt="Voice X-ray of a cloned voicemail: likely cloned, score 96, spectrogram with an 11 kHz seam, flat pitch, digital silence between phrases, six of seven checks flagged" width="100%">
+
+<img src="docs/assets/voice-analytics.png" alt="Voice analytics: recordings checked, flagged, accuracy from guardian labels, checks per day, score distribution, per-check flag and false-alarm rates, confusion matrix and ROC, flag-to-action funnel, failures and analysis time" width="100%">
+
+</details>
+
+<details>
+<summary><b>How this differs from other voice-clone detectors</b></summary>
+<br>
+
+| | Cloud deepfake APIs | Phone apps and OS call screening | Kinguard |
+|---|---|---|---|
+| Where the audio goes | uploaded to the vendor | the app or OS vendor | stays on the family's box, never reaches a model |
+| What you get | a confidence score | a warning banner | 8 named measurements, a spectrogram, a plain-English reason |
+| What happens next | up to the integrator | the person decides mid-call | policy-gated: quarantine, no family trust, ask the real relative, safe callback, family alert |
+| A clean result | often read as "real" | often read as "real" | proves nothing, by design |
+| Failure visibility | vendor benchmarks | none | false alarms per check, inconclusive reasons, latency, ROC from the family's own labels |
+
+Detectors lose accuracy outside the lab, so Kinguard is built for the miss: verification and policy still apply when a good clone passes every check.
+
+</details>
+
+**Try it:** open `/dashboard/voice` and pick **Cloned son on his real number**, record your own voice with **Record**, or run `go run ./cmd/kgctl voice web/public/voice/lab-clone.wav`. For the unattended path, drop `name.vm.wav` next to `name.vm.txt` in `data/inbox/`. The lab samples are synthesised signals, not people: real-world accuracy is measured from guardian labels, and the limits are listed [below](#honest-limits) and in the [docs](web/content/docs/voice-clone-detection.md).
 
 ---
 
@@ -203,6 +252,7 @@ Kinguard polls Mailpit's API every 3 s. Voicemail transcripts (`*.vm.txt`) and S
 | Audit       | Append-only JSONL, SHA-256 chain, ed25519 signatures, signed anchors | Tamper-evident and replayable, including against truncation          |
 | Dashboard   | Next.js 16, React 19, Tailwind 4, anime.js 4                         | Live view of every decision                                          |
 | Mock mode   | Rule-based reader and planner                                        | Free, same tools, policy and audit                                   |
+| Voice       | Pure-Go signal processing (`internal/voice`)                         | Clone detection with no model and no upload                          |
 
 Three ideas carry the design. Full detail is in [AGENT.md](AGENT.md).
 
@@ -362,12 +412,12 @@ We would rather you hear these from us.
 ## Docs
 
 | Read                                                 | For                                                                                     |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------- | --- |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | [AGENT.md](AGENT.md)                                 | Architecture, tools, permissions, models                                                |
 | [SAFETY.md](SAFETY.md)                               | Guardrails, kill switch, monitoring, audit: what is enforced in code, and the gaps      |
 | [Threat model](web/content/docs/threat-model.md)     | The full attack table, control by control                                               |
-| <!--                                                 | [3-minute demo script](docs/DEMO.md)                                                    | The script and setup for the demo video | --> |
-| [`kinguard.cedar`](internal/policy/kinguard.cedar)   | The whole policy, 48 lines                                                              |
+| [`kinguard.cedar`](internal/policy/kinguard.cedar)   | The whole policy, 71 lines of rules                                                     |
+| [Voice clone detection](web/content/docs/voice-clone-detection.md) | The eight audio checks, what a flag changes, the metrics, and the limits |
 | [Running unattended](web/content/docs/unattended.md) | Boot recovery, degraded mode, the heartbeat, lapsed approvals, the soak report          |
 | [Kill switch](web/content/docs/kill-switch.md)       | Every way to pull it, and what stops                                                    |
 | [Trap pack](web/content/docs/trap-pack.md)           | The 28 cases and how they are scored                                                    |

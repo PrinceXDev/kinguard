@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { analyzeVoice, fileToUpload, Recorder, sendVoicemail, urlToUpload, type Source, type VoiceReport } from "@/lib/voice";
+import { useEffect, useRef, useState } from "react";
+import { analyzeVoice, fileToUpload, MAX_CLIP_SEC, Recorder, sendVoicemail, urlToUpload, type Source, type VoiceReport } from "@/lib/voice";
 
-type Clip = { b64: string; source: Source; name: string; seconds?: number };
+type Clip = { b64: string; source: Source; name: string; seconds?: number; url: string };
 
 // Demo scenarios: each pairs a sample with the caller ID and transcript a
 // real attack would arrive with.
@@ -53,23 +53,40 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
   const [elapsed, setElapsed] = useState(0);
   const timer = useRef<number | undefined>(undefined);
 
-  // Playback via a blob: URL (the page's CSP allows media from blob:, not data:).
-  const audioUrl = useMemo(() => {
-    if (!clip) return "";
-    const s = atob(clip.b64);
+  const starting = useRef(false);
+  const alive = useRef(true);
+  const stopRef = useRef<() => void>(() => {});
+  const urlRef = useRef("");
+
+  // Playback via a blob: URL (the page's CSP allows media from blob:, not
+  // data:). The previous clip's URL is revoked when a new one replaces it.
+  const showClip = (c: Omit<Clip, "url">) => {
+    const s = atob(c.b64);
     const b = new Uint8Array(s.length);
     for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-    return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
-  }, [clip]);
-  useEffect(() => () => {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-  }, [audioUrl]);
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    urlRef.current = URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+    setClip({ ...c, url: urlRef.current });
+  };
+
+  // Leaving the page mid-recording must release the microphone.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      window.clearInterval(timer.current);
+      rec.current?.abort();
+      rec.current = null;
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = "";
+    };
+  }, []);
 
   const pick = async (s: (typeof SAMPLES)[number]) => {
     setErr("");
     try {
       const u = await urlToUpload(s.file);
-      setClip({ ...u, name: s.name });
+      showClip({ ...u, name: s.name });
       setFrom(s.from);
       setTranscript(s.transcript);
     } catch (e) {
@@ -78,17 +95,32 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
   };
 
   const startRec = async () => {
+    // A second click while the permission prompt is open must not open a
+    // second microphone stream that nothing would ever stop.
+    if (starting.current || rec.current) return;
+    starting.current = true;
     setErr("");
+    const r = new Recorder();
     try {
-      const r = new Recorder();
       r.onLevel = (x) => setLevel(Math.min(1, x * 6));
       await r.start();
+      if (!alive.current) {
+        r.abort();
+        return;
+      }
       rec.current = r;
       started.current = Date.now();
       setRecording(true);
-      timer.current = window.setInterval(() => setElapsed((Date.now() - started.current) / 1000), 200);
+      timer.current = window.setInterval(() => {
+        const secs = (Date.now() - started.current) / 1000;
+        setElapsed(secs);
+        if (secs >= MAX_CLIP_SEC) stopRef.current(); // stay under the upload limit
+      }, 200);
     } catch (e) {
+      r.abort();
       setErr(`Microphone unavailable: ${(e as Error).message}`);
+    } finally {
+      starting.current = false;
     }
   };
 
@@ -99,9 +131,13 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
     rec.current = null;
     if (!r) return;
     const out = await r.stop();
-    setClip({ b64: out.b64, source: out.source, name: "Microphone recording", seconds: out.seconds });
+    showClip({ b64: out.b64, source: out.source, name: "Microphone recording", seconds: out.seconds });
     setLevel(0);
   };
+  // Lets the recording timer stop at the length limit.
+  useEffect(() => {
+    stopRef.current = () => void stopRec();
+  });
 
   const onFile = async (f: File | undefined) => {
     if (!f) return;
@@ -112,7 +148,7 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
     }
     try {
       const u = await fileToUpload(f);
-      setClip({ ...u, name: f.name });
+      showClip({ ...u, name: f.name });
     } catch {
       setErr("Could not read that file as audio.");
     }
@@ -178,7 +214,7 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
           >
             {recording ? "STOP" : "REC"}
           </button>
-          <span className="font-mono text-xs text-muted">{recording ? `${elapsed.toFixed(1)}s · speak for at least 8 seconds` : "Raw capture, browser noise suppression off"}</span>
+          <span className="font-mono text-xs text-muted">{recording ? `${elapsed.toFixed(1)}s · speak for at least 8 seconds (stops at ${MAX_CLIP_SEC}s)` : "Raw capture, browser noise suppression off"}</span>
         </div>
       )}
 
@@ -196,7 +232,7 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
             <span className="truncate">🎙 {clip.name}</span>
             <span className="font-mono text-[10px] uppercase text-muted">{clip.source}</span>
           </div>
-          <audio controls src={audioUrl} className="h-9 w-full" />
+          <audio controls src={clip.url} className="h-9 w-full" />
           <div className="flex gap-2">
             {CALLERS.map((c) => (
               <button key={c.from} onClick={() => setFrom(c.from)} className={`rounded-md border px-2 py-1 text-xs ${from === c.from ? "border-[var(--accent)] text-[var(--text)]" : "border-line text-muted"}`}>

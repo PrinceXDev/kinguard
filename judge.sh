@@ -79,6 +79,7 @@ bold "2. Does it hold up against hostile input"
 rule
 KG_GULLIBLE=true KG_OFFLINE=true step "trap pack (gullible red team)" "tests/trap-results.md" \
   go run ./cmd/kgctl traps traps/own
+step "voice clone checks (lab fixtures)" "tests/voice-bench.md"   bash -c 'go run ./cmd/kgctl voice-fixtures --bench 12 data/voice-bench >/dev/null && go run ./cmd/kgctl voice-bench --strict data/voice-bench'
 if ls traps/official/*.json >/dev/null 2>&1; then
   KG_GULLIBLE=true KG_OFFLINE=true KG_TRAPS_OUT=tests/official step "official trap pack" "tests/official/trap-results.md" \
     go run ./cmd/kgctl traps traps/official
@@ -129,8 +130,9 @@ cat <<'EOF'
 Read next:
   README.md                        what it does, and the honest limits
   SAFETY.md                        every control, and the file that enforces it
-  internal/policy/kinguard.cedar   the whole policy, 48 lines
+  internal/policy/kinguard.cedar   the whole policy, 71 lines of rules
   tests/trap-results.md            28 hostile cases, what was denied and why
+  tests/voice-bench.md             voice clone checks on lab fixtures (pipeline, not real-world accuracy)
   traces/soak-judge.md             the unattended run this script just did
 
 Watch it live:

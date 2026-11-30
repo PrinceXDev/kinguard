@@ -1,6 +1,6 @@
 # Voice clone bench
 
-Corpus: `lab-fixtures` (24 files). Inconclusive: 0.
+Corpus: `voice-bench` (24 files). Inconclusive: 0.
 
 If the corpus came from `kgctl voice-fixtures --bench`, these are formant-synthesised lab signals: the numbers prove the pipeline end to end, not real-world accuracy. Put real recordings and real clones under `real/` and `fake/` to measure that.
 

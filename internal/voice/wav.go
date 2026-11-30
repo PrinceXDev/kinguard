@@ -20,6 +20,9 @@ const (
 	MaxSeconds = 180
 	MinRate    = 4000
 	MaxRate    = 192000
+	// MaxSamples caps decoded audio (3 minutes at 48 kHz, ~70 MB as float64)
+	// whatever the rate, so one upload's memory is bounded.
+	MaxSamples = MaxSeconds * 48000
 )
 
 var (
@@ -162,7 +165,7 @@ func DecodeWAV(b []byte) (*Audio, error) {
 	width := int(bits) / 8
 	frame := width * int(channels) // recomputed: the header's block align is not trusted
 	n := len(data) / frame
-	if maxN := MaxSeconds * int(rate); n > maxN {
+	if maxN := min(MaxSeconds*int(rate), MaxSamples); n > maxN {
 		n, a.Truncated = maxN, true
 	}
 	if n == 0 {

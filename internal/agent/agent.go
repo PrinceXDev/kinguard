@@ -161,6 +161,9 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 
 	ctx, done, err := a.rc.StartRun()
 	if err != nil {
+		if m.Voice != nil {
+			a.st.CloseVoiceForMessage(m.ID, "rejected")
+		}
 		return Outcome{State: "rejected"}, err
 	}
 	defer done()
@@ -175,6 +178,11 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 		return Outcome{}, err
 	}
 	sum := a.emitRunStarted(runID, m, a.ext.Name(), a.planner.Name(), o.recheckOf)
+	if m.Voice != nil {
+		// Linked before anything can fail, so every voice check ends with a run.
+		a.st.LinkVoiceRun(m.ID, runID)
+		a.emitVoice(runID, m)
+	}
 
 	out := Outcome{RunID: runID}
 	finish := func(state string, v *Verdict, env *Env, errMsg string) (Outcome, error) {
@@ -199,7 +207,11 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 		}
 		_ = a.st.FinishRun(runID, state, label, conf, note, errMsg, tin, tout)
 		if m.Voice != nil {
-			a.st.SetVoiceRunLabel(runID, label)
+			outcome := label
+			if outcome == "" {
+				outcome = state // killed or failed with no verdict
+			}
+			a.st.SetVoiceRunLabel(runID, outcome)
 		}
 		a.bus.Emit(runID, "run.finished", map[string]any{"state": state, "tokens_in": tin, "tokens_out": tout, "cost_usd": cost, "error": errMsg})
 		if label == "scam" || label == "suspicious" {
@@ -230,11 +242,7 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 	}
 	env.TokensIn, env.TokensOut = usage.In, usage.Out
 	env.CostUSD = Cost(a.ext.Name(), usage.In, usage.Out)
-	if m.Voice != nil {
-		env.voice = m.Voice
-		a.st.LinkVoiceRun(m.ID, runID)
-		a.emitVoice(runID, m)
-	}
+	env.voice = m.Voice
 	a.bus.Emit(runID, "handles", map[string]any{"handles": env.Handles()})
 
 	// 2. Plan + act through policy-gated tools.
@@ -289,6 +297,10 @@ func (a *Agent) handleBlocked(m extract.Message) (Outcome, bool) {
 		ParentNote: tools.ParentNote("scam", tools.Facts{ParentName: a.fam.ParentName})}
 	a.bus.Emit(runID, "verdict", v)
 	_ = a.st.FinishRun(runID, "done", v.Label, v.Confidence, v.ParentNote, "", 0, 0)
+	if m.Voice != nil {
+		a.st.LinkVoiceRun(m.ID, runID)
+		a.st.SetVoiceRunLabel(runID, v.Label)
+	}
 	a.bus.Emit(runID, "run.finished", map[string]any{"state": "done", "tokens_in": 0, "tokens_out": 0, "cost_usd": 0, "error": ""})
 	return Outcome{RunID: runID, State: "done", Verdict: v, Executed: []ExecutedCall{}}, true
 }
