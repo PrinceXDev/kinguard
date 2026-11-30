@@ -116,6 +116,9 @@ export type Run = {
   state: string;
   cost: number;
   startedAt: string;
+  // Loaded from GET /api/runs on page load rather than watched live: no
+  // message text, spans or tool chips until it is replayed from the log.
+  fromHistory?: boolean;
 };
 
 // by/name/signed say who approved, and whether a passkey signature backs it.
@@ -147,7 +150,80 @@ const empty: State = {
   decisions: [],
 };
 
-type Action = { kind: "event"; ev: KgEvent } | { kind: "reset_run"; runId: string } | { kind: "killed"; value: boolean };
+// What the API returns for past work, as stored (see internal/store).
+export type RunRow = {
+  id: string;
+  message_id: string;
+  channel: string;
+  sender: string;
+  subject: string;
+  state: string;
+  verdict: string;
+  confidence: number;
+  parent_note: string;
+  error: string;
+  started_at: string;
+  finished_at: string;
+};
+export type PendingRow = { id: string; run_id: string; kind: string; payload: string; status: string };
+export type ServerStats = { messages: number; scam: number; suspicious: number };
+export type History = { runs: RunRow[]; ledger: LedgerEntry[]; pending: PendingRow[]; stats?: ServerStats };
+
+type Action =
+  | { kind: "event"; ev: KgEvent }
+  | { kind: "reset_run"; runId: string }
+  | { kind: "killed"; value: boolean }
+  | ({ kind: "history" } & History);
+
+const isLabel = (l: string): l is Verdict["label"] => l === "safe" || l === "suspicious" || l === "scam";
+
+const historyRun = (r: RunRow): Run => ({
+  ...newRun(r.id, { message_id: r.message_id, channel: r.channel, sender: r.sender, subject: r.subject }, r.started_at),
+  state: r.state,
+  fromHistory: true,
+  verdict: isLabel(r.verdict) ? { label: r.verdict, confidence: r.confidence, evidence: [], parent_note: r.parent_note } : undefined,
+});
+
+// The relative-check payload names who was asked; nothing else is shown.
+const askedName = (payload: string): string | undefined => {
+  try {
+    return JSON.parse(payload)?.member_name || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const MAX_RUNS = 60;
+
+// mergeHistory fills the dashboard with what happened before the page opened.
+// Live events always win: anything the stream already delivered is kept as is,
+// so a slow history fetch can never overwrite newer state.
+const mergeHistory = (s: State, h: History): State => {
+  const runs = { ...s.runs };
+  for (const r of h.runs) if (!runs[r.id]) runs[r.id] = historyRun(r);
+  const at = (id: string) => Date.parse(runs[id]?.startedAt ?? "") || 0;
+  const order = [...new Set([...s.order, ...h.runs.map((r) => r.id)])].sort((a, b) => at(b) - at(a)).slice(0, MAX_RUNS);
+
+  const pending = { ...s.pending };
+  for (const p of h.pending) {
+    if (pending[p.id]) continue;
+    pending[p.id] = { action_id: p.id, run_id: p.run_id, kind: p.kind, status: p.status, to: p.kind === "relative_check" ? askedName(p.payload) : undefined };
+  }
+  const ledger = { ...s.ledger };
+  for (const e of h.ledger) if (!ledger[e.id]) ledger[e.id] = e;
+
+  // Totals come from the database. Max, not replace: events counted live
+  // while the fetch was in flight are already in both numbers.
+  const stats = h.stats
+    ? {
+        ...s.stats,
+        messages: Math.max(s.stats.messages, h.stats.messages),
+        scams: Math.max(s.stats.scams, h.stats.scam),
+        suspicious: Math.max(s.stats.suspicious, h.stats.suspicious),
+      }
+    : s.stats;
+  return { ...s, runs, order, pending, ledger, stats };
+};
 
 const newRun = (id: string, d: any, ts: string): Run => { // eslint-disable-line @typescript-eslint/no-explicit-any
   return {
@@ -169,6 +245,7 @@ const newRun = (id: string, d: any, ts: string): Run => { // eslint-disable-line
 
 const reducer = (s: State, a: Action): State => {
   if (a.kind === "killed") return { ...s, killed: a.value };
+  if (a.kind === "history") return mergeHistory(s, a);
   if (a.kind === "reset_run") {
     const old = s.runs[a.runId];
     if (!old) return s;
@@ -184,7 +261,7 @@ const reducer = (s: State, a: Action): State => {
   switch (ev.type) {
     case "run.started": {
       const r = run ? { ...run, ...newRun(id, d, ev.ts), text: d.text ?? run.text, textRedacted: !(d.text ?? run.text) } : newRun(id, d, ev.ts);
-      const order = s.order.includes(id) ? s.order : [id, ...s.order].slice(0, 60);
+      const order = s.order.includes(id) ? s.order : [id, ...s.order].slice(0, MAX_RUNS);
       return put({ ...r, state: "extracting" }, { order, stats: run ? s.stats : { ...s.stats, messages: s.stats.messages + 1 } });
     }
     case "extract.span":
@@ -512,10 +589,25 @@ export const useKinguard = () => {
   // Re-runs when the token changes, so unlocking a locked dashboard fills it.
   useEffect(() => {
     const ctl = new AbortController();
-    apiGet<AgentInfo & { killed: boolean }>("/api/state", ctl.signal)
-      .then((j) => {
+    apiGet<AgentInfo & { killed: boolean; stats?: ServerStats }>("/api/state", ctl.signal)
+      .then(async (j) => {
         setInfo(j);
         dispatch({ kind: "killed", value: !!j.killed });
+        // Past work, so a guardian opening the page in the morning sees the
+        // night. Each list is optional: one failing read leaves the others.
+        const [runs, ledger, pending] = await Promise.allSettled([
+          apiGet<{ runs: RunRow[] | null }>("/api/runs", ctl.signal),
+          apiGet<{ ledger: LedgerEntry[] | null }>("/api/ledger", ctl.signal),
+          apiGet<{ pending: PendingRow[] | null }>("/api/pending", ctl.signal),
+        ]);
+        if (ctl.signal.aborted) return;
+        dispatch({
+          kind: "history",
+          runs: runs.status === "fulfilled" ? (runs.value.runs ?? []) : [],
+          ledger: ledger.status === "fulfilled" ? (ledger.value.ledger ?? []) : [],
+          pending: pending.status === "fulfilled" ? (pending.value.pending ?? []) : [],
+          stats: j.stats,
+        });
       })
       .catch((e) => {
         if (e instanceof HttpError && e.status === 401) setRefusedToken(token);

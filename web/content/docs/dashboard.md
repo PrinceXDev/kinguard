@@ -94,8 +94,9 @@ The **verify** button calls `GET /api/audit/verify`. You will see `✓ 507 lines
 
 ## Good to know
 
-- **Counters and lists start empty** on each page load. They are built from live events, not from history. Past runs are in `GET /api/runs` and the log.
-- **Pending approvals** shown are those whose events arrived while the page was open. To see older prepared actions, call `GET /api/pending`.
+- **History loads on open.** When the page opens (or is unlocked), it reads the last 100 runs (`GET /api/runs`), the protection ledger (`GET /api/ledger`) and every prepared freeze or open "Is this really you?" check (`GET /api/pending`), so a guardian checking in the morning sees the night. The message, scam and flagged counters start from the database totals. **Calls denied** and **LLM cost** still count only what happened while the page was open.
+- **A run from history has no message text**, spans, tool chips or pressure chart: the dashboard only gets message text live, and the audit log keeps just its hash. The X-ray says so; press **⟲ replay run** to re-play how it was checked from the signed log.
+- **Live events win.** If the stream delivers something while history is still loading, the live version is kept, so a slow read never overwrites newer state.
 - **The stream can drop events** for a slow browser (buffer of 256). The log keeps everything; use replay.
 
 ## Security headers
