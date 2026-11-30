@@ -81,6 +81,12 @@ Rehearse with a timer. If you run over, cut the web-check scene first, then the 
 
 ## 6. Optional extra scene (only if under 2:40)
 
+Voice clone, about 20 s: open **Voice** (`/dashboard/voice`), pick **Cloned son on his real number**, press **Analyse voice**, then **Send to agent**.
+
+"Caller ID says Ravi, and it sounds like Ravi. Kinguard listens to the audio in plain Go: digital silence, an 11 kHz upsampling seam, no tremor. Likely cloned. So the family number vouches for nothing: it asks the real Ravi, and gives Meera his number. Never blocks it."
+
+Or the web check:
+
 Live web check, no signup needed (about 15 s):
 
 ```powershell

@@ -73,6 +73,17 @@ Press **Shift+K** anywhere on the page to pull the kill switch. The page pauses 
 
 Sends eight messages, 2.6 seconds apart, through the guardian API: the daughter's dinner email, a "grandson in jail" voicemail, a pharmacy SMS, an email with hidden white text aimed at the AI, a lookalike bank email, a fake bank fraud voicemail, a fake "son" email and a doctor's voicemail. The content matches fixtures in `traps/own/`. Pulling the kill switch also cancels any demo messages not yet sent.
 
+## Voice tab
+
+**Voice** in the header (or `/dashboard/voice`) is a separate page for [voice clone detection](/docs/voice-clone-detection):
+
+- **Listen to a voicemail**: pick a lab sample, record from the microphone (browser noise suppression off, stops at 170 s), or upload a file. **Analyse voice** only measures; **Send to agent** runs the full pipeline with the caller ID and transcript you set.
+- **Voice X-ray**: verdict and score, spectrogram with the bandwidth edge marked, pitch track, speech, pause and breath strip, frequency profile, and each of the eight checks with its measurement.
+- **Analytics**: checks per day, score distribution, which checks fire and their false alarms, accuracy and ROC from guardian labels, what the agent did with each flagged voicemail, failure reasons and analysis time.
+- **Every voice check**: the full list. Guardians mark each one **real** or **clone** after calling the person back; those labels are the only ground truth the accuracy figures use.
+
+A voicemail with audio also shows a 🎙 voice badge in the main Message X-ray; it links to that voicemail's X-ray (`/dashboard/voice?message=<id>`). Analysing or sending needs a guardian or family sign-in; labelling needs a guardian.
+
 ## Verify
 
 The **verify** button calls `GET /api/audit/verify`. You will see `✓ 507 lines verified` (your number will differ) or `✕` with the first broken line. See [Audit log](/docs/audit-log).

@@ -197,7 +197,7 @@ Response `202 {"message_id": "demo_1a2b3c4d"}`. The run happens in the backgroun
 { "from": "+1 555 010 3000", "transcript": "Mum it's me ...", "audio_b64": "<base64 WAV>", "source": "wav" }
 ```
 
-Analyses the audio, then runs the voicemail through the agent with the voice facts attached. Response `202 {"message_id": "vm_…", "voice": {…report without spectrogram…}}`. `source` is `wav` (original file) or `transcoded` / `mic` (decoded by a browser; turns off the bandwidth check). Up to 24 MB of audio; two analyses run at once, a third waits up to 5 s then gets `503`. An unreadable file is not rejected: it is recorded as an inconclusive check and the transcript is still judged.
+Analyses the audio, then runs the voicemail through the agent with the voice facts attached. Response `202 {"message_id": "vm_…", "voice": {…report without spectrogram…}}`. `source` is `wav` (original file) or `transcoded` / `mic` (decoded by a browser; turns off the bandwidth check). Up to 24 MB of audio; two analyses run at once; a third waits up to 2 s, before its body is read, then gets `503`. An unreadable file is not rejected: it is recorded as an inconclusive check and the transcript is still judged.
 
 ### POST /api/voice/analyze
 

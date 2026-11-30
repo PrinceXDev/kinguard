@@ -129,7 +129,7 @@ Flags: `--minutes`, `--rate` (messages/hour), `--restart-every`, `--fail-every` 
 - 4 runs in parallel; message bodies truncated to 12,000 characters before any model call
 - With `KG_RETENTION` set (minimum 48h, default off), message subject, body and stored headers are cleared hourly once a case is settled; the row, verdict and audit log stay (`internal/store/retention.go`)
 - API: 20 req/s per IP; request bodies capped (256 KB guardian, 64 KB webhook, 34 MB for the two voice upload routes only)
-- Voice audio: 24 MB file, first 3 minutes and at most 8.64 M samples analysed, 2 analyses at once (a third waits 5 s, then 503); frames keep band summaries, never full spectra
+- Voice audio: 24 MB file, first 3 minutes and at most 8.64 M samples analysed, 2 analyses at once (a third waits 2 s before its body is read, then 503); frames keep band summaries, never full spectra
 
 ## Running a judge's check
 

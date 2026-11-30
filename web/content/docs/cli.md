@@ -213,6 +213,33 @@ skip 03-toll-sms.json (channel sms; use kgctl send)
 
 Sends only `email` fixtures, over SMTP to `KG_SMTP`, addressed to `meera@kinfamily.example`. A missing `from` becomes `unknown@sandbox.example`. If the body contains both `<` and `>`, it is sent as `text/html`, so hidden-text fixtures keep their HTML. This exercises the real ingest path: Kinguard picks the mail up on its next Mailpit poll.
 
+### voice
+
+```bash
+go run ./cmd/kgctl voice web/public/voice/lab-phone-clone.wav
+```
+
+```text
+web/public/voice/lab-phone-clone.wav
+  verdict likely_synthetic  score 0.64  ulaw 8000 Hz  12.0s audio, 9.4s speech  19 ms
+  FLAG  Pitch micro-tremor     0.68  Pitch wobbles 0.08% from moment to moment ...
+  ok    Harmonic purity        0.00  Vowels are 4.6% noise (aperiodicity 0.046).
+  FLAG  Pause rhythm           1.00  6 pauses averaging 0.27 s, varying by 3%.
+  -     Bandwidth seam         0.00  Recorded at 8000 Hz; a seam would be hidden at this rate.
+```
+
+Runs the eight voice checks on WAV files, offline, with the same code the daemon uses. No daemon or API key needed. See [Voice clone detection](/docs/voice-clone-detection).
+
+### voice-fixtures / voice-bench
+
+```bash
+go run ./cmd/kgctl voice-fixtures                       # lab samples into web/public/voice
+go run ./cmd/kgctl voice-fixtures --bench 12 data/voice-bench
+go run ./cmd/kgctl voice-bench --strict data/voice-bench
+```
+
+`voice-fixtures` writes formant-synthesised lab samples (not recordings of people). `voice-bench` scores every WAV under `<dir>/real` and `<dir>/fake` and writes `tests/voice-bench.md` and `.json`. `--strict` exits non-zero on any miss, false alarm or inconclusive file; `judge.sh` uses it on the lab samples. Put real recordings and real clones in those folders to measure the detector on your own audio, without `--strict`.
+
 ### purge
 
 ```bash
