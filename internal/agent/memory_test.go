@@ -83,3 +83,61 @@ func TestForgetIndicator(t *testing.T) {
 		t.Fatal("only linking kinds can be forgotten")
 	}
 }
+
+// A scammer who rewrites everything (words, number, amount) but tells the same
+// story must still land in the same campaign, recalled only as a mild hint.
+func TestStoryLinksFullyRewrittenScam(t *testing.T) {
+	a := build(t, false)
+	first, err := a.Agent.Handle(extract.Message{ID: "s1", Channel: "sms", From: "+1 555 301 0001",
+		Body: "Hi Grandma its me your grandson. I was in a car accident and the police are holding me. Please do not tell Mom and Dad. I need $2000 in gift cards today, call me at 555 301 0001."})
+	if err != nil || first.Verdict.Label != "scam" {
+		t.Fatalf("first: %v %+v", err, first.Verdict)
+	}
+	second, err := a.Agent.Handle(extract.Message{ID: "s2", Channel: "sms", From: "+1 555 802 4444",
+		Body: "Grandma, it is your grandson, I am stuck at the station after a crash and need bail money right now. Keep this between us, do not tell my parents. Buy Target gift cards for 1500 and text the codes to 555 802 4444 urgently."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(second.Verdict.Memory, "same kind of scam") {
+		t.Fatalf("story-only recall should be worded as a kind of scam: %q", second.Verdict.Memory)
+	}
+	g, err := a.Agent.Campaigns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := g.Find(second.RunID)
+	if !ok || len(c.Runs) != 2 || len(c.Shared) != 1 || c.Shared[0].Kind != "story" {
+		t.Fatalf("want both rewrites linked only by story, got %+v", g)
+	}
+
+	// An unrelated bank scam the same day must not join.
+	third, _ := a.Agent.Handle(extract.Message{ID: "s3", Channel: "email", From: "alerts@secure-acct-check.top", Subject: "Account locked",
+		Body: "Your First National Bank account has been suspended. Click https://firstnational-unlock.top/login immediately to verify your identity or it will be closed today."})
+	g, _ = a.Agent.Campaigns()
+	if _, ok := g.Find(third.RunID); ok {
+		t.Fatal("a different story must stay unlinked")
+	}
+
+	// The two near-identical stories show as one sign, and forgetting it
+	// forgets both, so the campaign dissolves.
+	items, _ := a.Agent.Memory()
+	var story []string
+	for _, it := range items {
+		if it.Kind == "story" && strings.Contains(it.Display, "grand") {
+			story = append(story, it.Value)
+			if it.Times != 2 {
+				t.Fatalf("grouped story should count both messages: %+v", it)
+			}
+		}
+	}
+	if len(story) != 1 {
+		t.Fatalf("want one grouped grandchild story, got %v", story)
+	}
+	if err := a.Agent.Forget("story", story[0], "guardian:test"); err != nil {
+		t.Fatal(err)
+	}
+	g, _ = a.Agent.Campaigns()
+	if _, ok := g.Find(second.RunID); ok {
+		t.Fatal("forgetting the story should dissolve the campaign")
+	}
+}

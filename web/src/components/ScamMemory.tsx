@@ -60,7 +60,7 @@ const ScamMemory = ({ recall, tick, onNeedToken }: { recall?: Recall; tick: numb
         (recall.seen ? (
           <div ref={box} className="mt-3 rounded-md border px-3 py-2" style={{ borderColor: recall.strong ? "var(--red)" : "var(--amber)", background: "rgba(255,90,106,0.06)" }}>
             <div className="font-mono text-[11px] font-bold uppercase" style={{ color: recall.strong ? "var(--red)" : "var(--amber)" }}>
-              Seen before
+              {recall.loose ? "Same kind of scam seen before" : "Seen before"}
             </div>
             <ul className="mt-1 space-y-0.5 text-sm">
               {recall.hits.map((h) => (
@@ -76,13 +76,13 @@ const ScamMemory = ({ recall, tick, onNeedToken }: { recall?: Recall; tick: numb
         ))}
 
       {items.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">Scam phone numbers, sites, senders and wording are remembered here, so the next one is caught faster.</p>
+        <p className="mt-3 text-sm text-muted">Scam phone numbers, sites, senders, wording and stories are remembered here, so the next one is caught faster.</p>
       ) : (
         <ul className="mt-3 max-h-60 space-y-1.5 overflow-y-auto pr-1">
           {items.map((it) => (
             <li key={it.kind + it.value} className="flex items-center justify-between gap-2 rounded-md border border-line bg-black/20 px-3 py-1.5 text-sm">
               <div className="min-w-0">
-                <div className="truncate">{it.kind === "template" ? "A scam script (wording)" : it.display}</div>
+                <div className="truncate">{it.kind === "template" ? "A scam script (wording)" : it.kind === "story" ? `A scam story: ${it.display}` : it.display}</div>
                 <div className="font-mono text-[10.5px] text-muted">
                   {kindName[it.kind] ?? it.kind} · {it.times}× · {ago(it.last_seen)}
                 </div>

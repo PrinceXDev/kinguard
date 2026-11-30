@@ -208,9 +208,12 @@ func (p MockPlanner) Plan(env *Env) error {
 	}
 	// Household memory: shared infrastructure is near-proof; same wording alone is strong.
 	if mem := env.Memory(); mem.Seen && !isFamily {
-		if mem.Strong {
+		switch {
+		case mem.Strong:
 			add(0.4, mem.Line)
-		} else {
+		case mem.Loose: // same story only: many scammers share one
+			add(0.15, mem.Line)
+		default:
 			add(0.3, mem.Line)
 		}
 	}

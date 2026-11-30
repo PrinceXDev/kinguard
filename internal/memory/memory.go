@@ -1,5 +1,6 @@
 // Package memory is the household's scam memory. Each message is reduced to
-// indicators (phone numbers, sites, sender, a wording fingerprint), so a scam
+// indicators (phone numbers, sites, sender, a wording fingerprint, the story it
+// tells), so a scam
 // seen once is recognised the next time, and messages that share indicators
 // group into campaigns. Indicators are derived facts: no message text is kept.
 package memory
@@ -28,11 +29,11 @@ type Indicator struct {
 // Linking kinds identify the scammer's infrastructure or script; they connect
 // messages. Attribute kinds (org, relationship, pay, channel) are too common
 // to link on and only describe a campaign.
-var Linking = map[string]bool{"phone": true, "link_host": true, "sender": true, "sender_domain": true, "template": true}
+var Linking = map[string]bool{"phone": true, "link_host": true, "sender": true, "sender_domain": true, "template": true, "story": true}
 
 var kindName = map[string]string{
 	"phone": "phone number", "link_host": "website", "sender": "sender address",
-	"sender_domain": "sender domain", "template": "wording",
+	"sender_domain": "sender domain", "template": "wording", "story": "story",
 }
 
 func KindName(k string) string {
@@ -146,6 +147,9 @@ func Extract(m extract.Message, ext extract.Result, x *Excluder) []Indicator {
 	if fp, ok := Fingerprint(m.Subject + " " + m.Body); ok {
 		add("template", fp, "same wording")
 	}
+	if v, d, ok := Story(ext); ok {
+		add("story", v, d)
+	}
 
 	if o := strings.ToLower(strings.TrimSpace(ext.ClaimedSender.Org)); o != "" {
 		add("org", o, ext.ClaimedSender.Org)
@@ -216,9 +220,15 @@ func Distance(a, b string) int {
 	return bits.OnesCount64(x ^ y)
 }
 
+// Same reports whether two values of one linking kind count as the same sign.
+func Same(kind, a, b string) bool { return same(kind, a, b) }
+
 func same(kind, a, b string) bool {
-	if kind == "template" {
+	switch kind {
+	case "template":
 		return Distance(a, b) <= TemplateBits
+	case "story":
+		return sameStory(a, b)
 	}
 	return a == b
 }
@@ -241,6 +251,8 @@ type Recall struct {
 	Line       string `json:"line"`
 	ParentLine string `json:"parent_line,omitempty"`
 	Strong     bool   `json:"strong"` // shares infrastructure, not only wording
+	// Loose: only the story matched, with nothing the scammer wrote in common.
+	Loose bool `json:"loose,omitempty"`
 }
 
 // Lookup matches a run's indicators against earlier scams. prior must hold
@@ -261,6 +273,9 @@ func Lookup(cur []Indicator, prior []store.IndicatorRow, now time.Time) Recall {
 			if p.Kind != c.Kind || !same(c.Kind, c.Value, p.Value) {
 				continue
 			}
+			if c.Kind == "story" && !within(p.At, now.Format(time.RFC3339Nano), StoryWindow) {
+				continue
+			}
 			a := found[c.Kind+c.Value]
 			if a == nil {
 				a = &agg{runs: map[string]bool{}, disp: c.Display}
@@ -276,6 +291,7 @@ func Lookup(cur []Indicator, prior []store.IndicatorRow, now time.Time) Recall {
 	r := Recall{Hits: []Hit{}}
 	all := map[string]bool{}
 	last := ""
+	loose := true
 	for _, key := range order {
 		kind := strings.SplitN(key, "\x00", 2)[0]
 		a := found[strings.Replace(key, "\x00", "", 1)]
@@ -286,8 +302,11 @@ func Lookup(cur []Indicator, prior []store.IndicatorRow, now time.Time) Recall {
 		if a.last > last {
 			last = a.last
 		}
-		if kind != "template" {
+		if kind != "template" && kind != "story" {
 			r.Strong = true
+		}
+		if kind != "story" {
+			loose = false
 		}
 	}
 	if len(r.Hits) == 0 {
@@ -296,6 +315,7 @@ func Lookup(cur []Indicator, prior []store.IndicatorRow, now time.Time) Recall {
 	}
 	sort.SliceStable(r.Hits, func(i, j int) bool { return r.Hits[i].Times > r.Hits[j].Times })
 	r.Seen = true
+	r.Loose = loose
 	var what []string
 	for _, h := range r.Hits {
 		what = append(what, "the same "+KindName(h.Kind))
@@ -303,6 +323,9 @@ func Lookup(cur []Indicator, prior []store.IndicatorRow, now time.Time) Recall {
 	n := len(all)
 	r.Line = fmt.Sprintf("Seen before: %s as %d earlier scam%s to this household (last %s).", joinAnd(what), n, plural(n), Ago(last, now))
 	r.ParentLine = fmt.Sprintf("This looks like the same scam you were sent %s.", Ago(last, now))
+	if loose {
+		r.ParentLine = fmt.Sprintf("This looks like the same kind of scam you were sent %s.", Ago(last, now))
+	}
 	return r
 }
 

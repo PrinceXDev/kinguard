@@ -59,7 +59,7 @@ export type LedgerEntry = {
 };
 
 export type MemoryHit = { kind: string; display: string; times: number; last_seen: string };
-export type Recall = { seen: boolean; hits: MemoryHit[]; line: string; parent_line?: string; strong: boolean };
+export type Recall = { seen: boolean; hits: MemoryHit[]; line: string; parent_line?: string; strong: boolean; loose?: boolean };
 export type MemoryItem = { kind: string; value: string; display: string; times: number; last_seen: string };
 
 export type CampaignRun = { run_id: string; channel: string; verdict: string; at: string };
@@ -81,6 +81,7 @@ export const kindName: Record<string, string> = {
   sender: "sender address",
   sender_domain: "sender domain",
   template: "wording",
+  story: "story",
 };
 
 export type Verdict = {
