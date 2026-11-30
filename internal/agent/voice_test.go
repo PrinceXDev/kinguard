@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/kinguard/kinguard/internal/extract"
+	"github.com/kinguard/kinguard/internal/tools"
 	"github.com/kinguard/kinguard/internal/voice"
 )
 
@@ -146,5 +147,45 @@ func TestBlockedSenderVoiceCheckIsClosed(t *testing.T) {
 	rows, _ := a.Store.VoiceChecks(10)
 	if len(rows) != 1 || rows[0].RunID != out.RunID || rows[0].RunLabel != "scam" {
 		t.Fatalf("voice row %+v run %s", rows, out.RunID)
+	}
+}
+
+// Ravi says "not me" about a cloned voice on his own number: the message is
+// a confirmed scam, but his real number is never blocked, and the family is
+// told the number was spoofed rather than "blocked the sender".
+func TestRelativeDeniesClonedVoiceOnTheirNumber(t *testing.T) {
+	a := build(t, false)
+	out, err := a.Agent.Handle(extract.Message{ID: "vd1", Channel: "voicemail", From: "+1 555 010 3000",
+		Body: "Mum it's me. I had an accident and I need you to send 2000 dollars today. Please don't tell Asha.", Voice: cloneReport(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, _ := a.Store.ListPending("prepared")
+	check := ""
+	for _, p := range ps {
+		if p.Kind == "relative_check" && p.RunID == out.RunID {
+			check = p.ID
+		}
+	}
+	if check == "" {
+		t.Fatal("no relative check was asked")
+	}
+	if err := a.Agent.AnswerCheck(check, "no", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Store.IsBlocked(tools.BlockKey("+1 555 010 3000")) {
+		t.Fatal("Ravi's real number was blocked")
+	}
+	found := false
+	for _, m := range outbox(t, a) {
+		if strings.Contains(m["text"], "was not from them") {
+			found = true
+			if strings.Contains(m["text"], "blocked the sender") || !strings.Contains(m["text"], "spoofed") {
+				t.Fatalf("alert misstates what happened: %q", m["text"])
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no relative_denied alert sent")
 	}
 }

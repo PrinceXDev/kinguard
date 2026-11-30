@@ -32,6 +32,10 @@ type Facts struct {
 	// VoiceSynthetic: the voicemail's audio shows signs of a cloned or
 	// computer-made voice (internal/voice).
 	VoiceSynthetic bool
+	// FromTrustedContact: the message's own sender is a family member, the
+	// card's bank or an official contact. If that person then says it was not
+	// them, the address or number was spoofed and is never blocked.
+	FromTrustedContact bool
 }
 
 var tacticWords = map[string]string{
@@ -125,6 +129,10 @@ func AlertText(level string, f Facts, about string) (string, error) {
 	case AlertRelativeDenied:
 		if about == "" {
 			return "", errf("relative_denied needs an about member")
+		}
+		if f.FromTrustedContact {
+			return fmt.Sprintf("%s said the message to %s claiming to be them was not from them. Kinguard has quarantined it. It came from %s's own number or address, so that was spoofed: it is not blocked. Please check in with %s.",
+				about, f.parent(), about, f.parent()), nil
 		}
 		return fmt.Sprintf("%s said the message to %s claiming to be them was not from them. Kinguard has quarantined it and blocked the sender.",
 			about, f.parent()), nil

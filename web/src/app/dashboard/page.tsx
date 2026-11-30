@@ -14,9 +14,18 @@ import RunList from "@/components/RunList";
 import ScamMemory from "@/components/ScamMemory";
 import Timeline from "@/components/Timeline";
 import XRay from "@/components/XRay";
-import { DEMO_MESSAGES } from "@/lib/demo";
+import { DEMO_MESSAGES, type DemoMessage } from "@/lib/demo";
 import { getRole, guardianPost, lock, unlock, useAuth, useKinguard, useRole } from "@/lib/kinguard";
 import { passkeysSupported, signIn } from "@/lib/passkey";
+import { sendVoicemail, urlToUpload } from "@/lib/voice";
+
+// sendDemo posts one demo message; one with a recording goes through the
+// voicemail route so its voice is analysed like a real voicemail.
+const sendDemo = async (m: DemoMessage) => {
+  if (!m.audio) return guardianPost("/api/demo/message", m);
+  const u = await urlToUpload(m.audio);
+  return sendVoicemail(u.b64, u.source, m.from, m.body);
+};
 
 const Home = () => {
   const { state, connected, info, replay, authRequired } = useKinguard();
@@ -80,7 +89,7 @@ const Home = () => {
     demoTimers.current.forEach(clearTimeout);
     DEMO_MESSAGES.forEach((m, i) => {
       demoTimers.current.push(
-        window.setTimeout(() => guardianPost("/api/demo/message", m).catch((e) => flash(e.message)), i * 2600),
+        window.setTimeout(() => sendDemo(m).catch((e) => flash(e.message)), i * 2600),
       );
     });
   }, [needToken]);

@@ -361,5 +361,7 @@ func (e *Env) facts() tools.Facts {
 		SenderMismatch: e.sender.Mismatch(),
 		ClaimedOrg:     e.ext.ClaimedSender.Org,
 		VoiceSynthetic: e.voice.Synthetic(),
+		FromTrustedContact: e.msg.From != "" &&
+			tools.ProtectedContact(e.a.fam, e.a.dir, tools.BlockKey(e.msg.From)) != "",
 	}
 }
