@@ -21,6 +21,7 @@ import (
 	"github.com/kinguard/kinguard/internal/runctl"
 	"github.com/kinguard/kinguard/internal/store"
 	"github.com/kinguard/kinguard/internal/tools"
+	"github.com/kinguard/kinguard/internal/witness"
 )
 
 type App struct {
@@ -36,6 +37,7 @@ type App struct {
 	Extractor string
 	Notifier  *tools.TelegramNotifier
 	Health    *health.Supervisor
+	Witness   *witness.Witness // nil when no off-machine copy is configured
 }
 
 func Build(cfg *config.Config) (*App, error) {
@@ -53,6 +55,10 @@ func Build(cfg *config.Config) (*App, error) {
 		return nil, err
 	}
 	alog.SetRotation(cfg.AuditMaxLines, int64(cfg.AuditMaxMB)<<20)
+	wit := buildWitness(cfg)
+	if wit != nil {
+		alog.SetAnchorHook(wit.Offer)
+	}
 	st, err := store.Open(filepath.Join(cfg.DataDir, "kinguard.db"), cfg.DataKey)
 	if err != nil {
 		return nil, err
@@ -101,7 +107,22 @@ func Build(cfg *config.Config) (*App, error) {
 		Notifier: notifier, EscalateAfter: cfg.EscalateAfter, DigestEvery: cfg.DigestEvery})
 	ag.DashboardURL = cfg.WebOrigin
 	return &App{Cfg: cfg, Agent: ag, Bus: bus, RC: rc, Store: st, Family: fam, Audit: alog,
-		PubKey: keyPath + ".pub", Planner: primaryPl, Extractor: primaryEx, Notifier: notifier, Health: hs}, nil
+		PubKey: keyPath + ".pub", Planner: primaryPl, Extractor: primaryEx, Notifier: notifier, Health: hs, Witness: wit}, nil
+}
+
+// buildWitness returns nil unless a git clone or a timestamp authority is set.
+func buildWitness(cfg *config.Config) *witness.Witness {
+	var pubs []witness.Publisher
+	if cfg.WitnessGitDir != "" {
+		pubs = append(pubs, witness.Git{Dir: cfg.WitnessGitDir, Push: cfg.WitnessGitPush})
+	}
+	if cfg.WitnessTSAURL != "" {
+		pubs = append(pubs, witness.TSA{URL: cfg.WitnessTSAURL, OutDir: filepath.Join(cfg.TracesDir, "witness")})
+	}
+	if len(pubs) == 0 {
+		return nil
+	}
+	return witness.New(cfg.WitnessEvery, pubs...)
 }
 
 // Recover is the restart half of unattended operation: it closes out whatever
@@ -178,5 +199,9 @@ func (a *App) Close() {
 	}
 	if err := a.Audit.Close(); err != nil {
 		slog.Warn("closing audit log", "err", err)
+	}
+	// After the log: Close writes the final anchor, which the witness sends.
+	if a.Witness != nil {
+		a.Witness.Close(30 * time.Second)
 	}
 }

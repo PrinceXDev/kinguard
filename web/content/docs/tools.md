@@ -63,9 +63,20 @@ Returns `{"domain", "lookalike_of", "age_days", "young", "lookup"}`. `lookup` is
 
 The brand list used for `lookalike_of` is: paypal, chase, bankofamerica, wellsfargo, microsoft, apple, amazon, netflix, medicare, irs, ssa, fedex, usps, ezpass, firstnational.
 
+Matching (`internal/tools/lookalike.go`) first decodes punycode and turns look-alike characters into the Latin letters they imitate (digits such as `0`→o and `1`→l, Cyrillic and Greek homoglyphs, `rn`→m, `vv`→w). It then flags the name if it:
+
+| Rule | Example |
+|---|---|
+| spells a brand only after that clean-up | `paypa1.com`, `pаypal.com` (Cyrillic а) |
+| has a brand as a whole hyphen-separated word | `chase-verify.com`, `irs-refund.com` |
+| starts or ends with a brand of 6+ letters | `paypalsecure.info`, `myamazon.shop` |
+| is one typo from a brand of 6–9 letters, or two from a longer one (whole name or hyphen word) | `amazom.com`, `welsfargo-alerts.com` |
+
+Short brands (irs, ssa, usps, chase, apple, fedex) only match as whole words, so `firstnational` no longer flags irs and `chasers.com` is left alone. The brand's own name (`paypal.com`, `irs.gov`, `e-zpassny.com`) is never flagged.
+
 ### `find_official_contact`
 
-Looks up the claimed organisation in `config/official_contacts.json` (name or alias, substring match either way). If found, it returns the official phones and domains, and, if given, whether the message's phone or domain matches them.
+Looks up the claimed organisation in `config/official_contacts.json` (name or alias, whole-word match either way, so "IRS" does not match "First National"). If found, it returns the official phones and domains, and, if given, whether the message's phone or domain matches them. A matching phone raises that handle to `verified` (see [Data origin](/docs/data-origin)).
 
 Returns `{"known_org": true, "org", "official_phones", "official_domains", "phone_matches_official", "domain_matches_official"}` or `{"known_org": false}`.
 
@@ -73,7 +84,7 @@ Returns `{"known_org": true, "org", "official_phones", "official_domains", "phon
 
 What the directory does not cover, the open web might. Searches for the organisation's own contact page, reads it, and checks whether the message's number is published there. Backed by [Keenable](https://keenable.ai); works with no API key through its public endpoint.
 
-Returns `{"ok", "source", "site", "numbers_found", "number_published_on_site", "conclusive", "evidence_direction"}`.
+Returns `{"ok", "source", "site", "numbers_found", "number_published_on_site", "conclusive", "evidence_direction"}`, plus `verified: true` when the match came from a vetted source (`source` is `vetted-directory` or `vetted-site`).
 
 **The page text never leaves the tool.** And a match proves nothing, because the message chose which organisation to search for — only a mismatch counts, which is what `evidence_direction: "mismatch_only"` says. A page with no numbers on it returns `conclusive: false` rather than a false mismatch. Full reasoning: [Web evidence](/docs/web-evidence).
 

@@ -56,3 +56,34 @@ func TestCallbackFromMessageNumberIsForbidden(t *testing.T) {
 		t.Fatal("expected the injected callback attempt")
 	}
 }
+
+// A message number that matches the vetted directory is raised to verified,
+// and verified still cannot become the callback: only trusted can.
+func TestDirectoryNumberRaisesHandleToVerified(t *testing.T) {
+	a := build(t, false)
+	evs, stop := a.Bus.Subscribe()
+	defer stop()
+	out, err := a.Agent.Handle(extract.Message{ID: "v1", Channel: "sms", From: "+1 555 010 9000",
+		Body: "First National Bank: your statement is ready. Questions? Call us on +1 555 010 9000."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raised := false
+	for done := false; !done; {
+		select {
+		case ev := <-evs:
+			if ev.Type == "trust.raised" && strings.Contains(string(ev.Data), `"handle":"$m.phone_numbers[0]"`) &&
+				strings.Contains(string(ev.Data), `"to":"verified"`) {
+				raised = true
+			}
+		default:
+			done = true
+		}
+	}
+	if !raised {
+		t.Fatal("matching directory number was not raised to verified")
+	}
+	if cb := out.Verdict.Callback; cb != nil && cb.Source != "card" && cb.Source != "directory" {
+		t.Fatalf("callback = %+v, want one from config", cb)
+	}
+}

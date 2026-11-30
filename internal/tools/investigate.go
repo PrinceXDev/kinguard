@@ -101,19 +101,6 @@ func (t lookupDomain) Run(ctx context.Context, c Call) (Result, error) {
 	return Result{Data: data, Summary: "domain checked"}, nil
 }
 
-var brands = []string{"paypal", "chase", "bankofamerica", "wellsfargo", "microsoft", "apple", "amazon", "netflix", "medicare", "irs", "ssa", "fedex", "usps", "ezpass", "firstnational"}
-
-// lookalike flags domains that contain a brand but are not the brand's own.
-func lookalike(host string) string {
-	flat := strings.NewReplacer("-", "", "0", "o", "1", "l", "rn", "m").Replace(strings.Split(host, ".")[0])
-	for _, b := range brands {
-		if strings.Contains(flat, b) && strings.Split(host, ".")[0] != b {
-			return b
-		}
-	}
-	return ""
-}
-
 // ---- check_url_reputation -------------------------------------------------
 
 type checkURL struct{}
@@ -201,37 +188,32 @@ func (t findOfficial) Run(_ context.Context, c Call) (Result, error) {
 	if t.dir == nil || org == "" {
 		return Result{Data: map[string]any{"known_org": false}, Summary: "no org"}, nil
 	}
-	for _, o := range t.dir.Orgs {
-		names := append([]string{o.Name}, o.Aliases...)
-		hit := false
-		for _, n := range names {
-			if strings.Contains(org, strings.ToLower(n)) || strings.Contains(strings.ToLower(n), org) {
-				hit = true
-			}
-		}
-		if !hit {
-			continue
-		}
-		data := map[string]any{"known_org": true, "org": o.Name, "official_phones": o.Phones, "official_domains": o.Domains}
+	// Whole-word matching: a bare substring test matched "IRS" to "fIRSt National".
+	if name, phones, domains, ok := t.dir.Find(org); ok {
+		data := map[string]any{"known_org": true, "org": name, "official_phones": phones, "official_domains": domains}
 		if p := arg(c, "phone"); p != "" {
 			match := false
-			for _, op := range o.Phones {
+			for _, op := range phones {
 				if family.NormalizePhone(op) == family.NormalizePhone(p) {
 					match = true
 				}
 			}
 			data["phone_matches_official"] = match
 		}
+		var verified []string
+		if data["phone_matches_official"] == true {
+			verified = []string{"phone"}
+		}
 		if d := arg(c, "domain"); d != "" {
 			host, match := registrable(HostOf(d)), false
-			for _, od := range o.Domains {
+			for _, od := range domains {
 				if host == od {
 					match = true
 				}
 			}
 			data["domain_matches_official"] = match
 		}
-		return Result{Data: data, Summary: "official contact found"}, nil
+		return Result{Data: data, Summary: "official contact found", Verified: verified}, nil
 	}
 	return Result{Data: map[string]any{"known_org": false}, Summary: "org not in directory"}, nil
 }

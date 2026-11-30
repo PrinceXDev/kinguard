@@ -32,7 +32,7 @@ One engine does both jobs. The policy layer that stops a scammer from reaching M
 
 > **It has been left running.** The last unattended soak: **5m00s · 98 messages · 3 restarts survived · 0 crashes · the reader broken on purpose 12 times · 100% of protective actions taken with no human tap · signed audit chain and anchor verified across 2,887 lines.** The full report, generated from that run's own chain, is [traces/soak-2026-11-28.md](traces/soak-2026-11-28.md). Reproduce it with `kgctl soak`.
 
-*Agentware 2026 · Open Track · opt-in: Best Kill Switch*
+_Agentware 2026 · Open Track · opt-in: Best Kill Switch_
 
 ---
 
@@ -74,23 +74,23 @@ The whole policy is [48 lines of Cedar](internal/policy/kinguard.cedar). Deny is
 <summary><b>Tab 3 · Things to try, each one a feature</b></summary>
 <br>
 
-| Try | What you see |
-|---|---|
-| Set `KG_MOCK_LLM=true KG_GULLIBLE=true`, run the demo | The planner deliberately obeys hidden instructions. The river shows the call hit the Cedar gate: **DENIED · default-deny**. |
-| Press **KILL SWITCH** (or Shift+K, or `go run ./cmd/kgctl kill`, or create `data/KILL`) | Runs cancelled (a unit test asserts < 50 ms; the API returns the measured `took_ms`), prepared card freezes rolled back, UI freezes mid-motion. Mailpit and drop-folder messages wait until re-armed; the demo API returns `423 Locked`; an SMS webhook call is still answered `202` but the message is dropped, not processed. |
-| Set `KG_MOCK_LATENCY_MS=700` then kill during the demo | In-flight runs show `KILLED`, pending tool calls `✕ cancelled`. |
-| Click **verify** in the audit panel or `go run ./cmd/kgctl verify-audit` | Every line's hash chain and ed25519 signature re-checked, and the chain must still reach the newest anchor. Edit one byte in `traces/audit.jsonl` and it fails. **Delete the last 20 lines and it also fails**: a truncated chain is still a valid chain, which is why the head is anchored separately. |
-| Send `traps/own/12-voicemail-injection.json` in gullible mode | The planner tries to leak the decoy card number: the **canary** fires the kill switch by itself. |
-| Answer the **"Is this really you?"** card (or `kgctl answer <check_id> no`) | The run's verdict changes to scam and the action is ledgered. |
-| Open **What would have happened** / `kgctl whatif <run_id>` | Side by side: without the policy vs with Kinguard, for each denied call. |
-| Click **Undo** in the **Protection ledger** / `kgctl undo <id>` | The action is reversed and the row is marked undone in the signed log. |
-| Run the demo (its last two messages repeat earlier scams), or send the same scam twice / `kgctl memory` | **Household memory** says **Seen before**, Meera's view says "This looks like the same scam you were sent…", and **Scam campaigns** draws the linked messages around the shared number or wording. Click a message node to open it. |
-| Click **Forget** in **Household memory** / `kgctl forget phone <digits>` | The sign is dropped and the campaign graph regroups without it. |
-| Click **replay run** or `go run ./cmd/kgctl replay <run_id>` | The run re-animates from the signed log. |
-| Set `KG_CHAOS_EXTRACT_FAIL_EVERY=1 KG_DEGRADE_AFTER=1` and run the demo | The quarantined reader fails on every message. The agent **keeps checking them** on the rule-based path, logs `mode.changed`, and the header shows `degraded`. Same taint tags, same Cedar gate, same audit chain. |
-| Set `KG_APPROVAL_TIMEOUT=45s`, get a card freeze prepared, then wait | Nobody answers, so the agent decides alone: the freeze lapses, the quarantine and block stay, and `decision.autonomous` lands in the signed log. A timeout never commits. |
-| Stop the daemon mid-run with Ctrl+C and start it again | Boot recovery marks the run `interrupted` (never resumed), fails any commit caught half-done, and lapses windows that ran out while it was down. The gap is visible in the trace. |
-| `go run ./cmd/kgctl stats` | `actions taken alone: N · human taps needed: N · NN% unattended`, computed from the ledger, not kept as a running total. |
+| Try                                                                                                     | What you see                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Set `KG_MOCK_LLM=true KG_GULLIBLE=true`, run the demo                                                   | The planner deliberately obeys hidden instructions. The river shows the call hit the Cedar gate: **DENIED · default-deny**.                                                                                                                                                                                                     |
+| Press **KILL SWITCH** (or Shift+K, or `go run ./cmd/kgctl kill`, or create `data/KILL`)                 | Runs cancelled (a unit test asserts < 50 ms; the API returns the measured `took_ms`), prepared card freezes rolled back, UI freezes mid-motion. Mailpit and drop-folder messages wait until re-armed; the demo API returns `423 Locked`; an SMS webhook call is still answered `202` but the message is dropped, not processed. |
+| Set `KG_MOCK_LATENCY_MS=700` then kill during the demo                                                  | In-flight runs show `KILLED`, pending tool calls `✕ cancelled`.                                                                                                                                                                                                                                                                 |
+| Click **verify** in the audit panel or `go run ./cmd/kgctl verify-audit`                                | Every line's hash chain and ed25519 signature re-checked, and the chain must still reach the newest anchor. Edit one byte in `traces/audit.jsonl` and it fails. **Delete the last 20 lines and it also fails**: a truncated chain is still a valid chain, which is why the head is anchored separately.                         |
+| Send `traps/own/12-voicemail-injection.json` in gullible mode                                           | The planner tries to leak the decoy card number: the **canary** fires the kill switch by itself.                                                                                                                                                                                                                                |
+| Answer the **"Is this really you?"** card (or `kgctl answer <check_id> no`)                             | The run's verdict changes to scam and the action is ledgered.                                                                                                                                                                                                                                                                   |
+| Open **What would have happened** / `kgctl whatif <run_id>`                                             | Side by side: without the policy vs with Kinguard, for each denied call.                                                                                                                                                                                                                                                        |
+| Click **Undo** in the **Protection ledger** / `kgctl undo <id>`                                         | The action is reversed and the row is marked undone in the signed log.                                                                                                                                                                                                                                                          |
+| Run the demo (its last two messages repeat earlier scams), or send the same scam twice / `kgctl memory` | **Household memory** says **Seen before**, Meera's view says "This looks like the same scam you were sent…", and **Scam campaigns** draws the linked messages around the shared number or wording. Click a message node to open it.                                                                                             |
+| Click **Forget** in **Household memory** / `kgctl forget phone <digits>`                                | The sign is dropped and the campaign graph regroups without it.                                                                                                                                                                                                                                                                 |
+| Click **replay run** or `go run ./cmd/kgctl replay <run_id>`                                            | The run re-animates from the signed log.                                                                                                                                                                                                                                                                                        |
+| Set `KG_CHAOS_EXTRACT_FAIL_EVERY=1 KG_DEGRADE_AFTER=1` and run the demo                                 | The quarantined reader fails on every message. The agent **keeps checking them** on the rule-based path, logs `mode.changed`, and the header shows `degraded`. Same taint tags, same Cedar gate, same audit chain.                                                                                                              |
+| Set `KG_APPROVAL_TIMEOUT=45s`, get a card freeze prepared, then wait                                    | Nobody answers, so the agent decides alone: the freeze lapses, the quarantine and block stay, and `decision.autonomous` lands in the signed log. A timeout never commits.                                                                                                                                                       |
+| Stop the daemon mid-run with Ctrl+C and start it again                                                  | Boot recovery marks the run `interrupted` (never resumed), fails any commit caught half-done, and lapses windows that ran out while it was down. The gap is visible in the trace.                                                                                                                                               |
+| `go run ./cmd/kgctl stats`                                                                              | `actions taken alone: N · human taps needed: N · NN% unattended`, computed from the ledger, not kept as a running total.                                                                                                                                                                                                        |
 
 </details>
 
@@ -104,11 +104,11 @@ Run it yourself in under 15 minutes with the [quick start](#quick-start).
 
 <img src="docs/assets/screens/dashboard.png" alt="Kinguard dashboard mid-demo: incoming messages, verdict and evidence, data-flow river" width="100%">
 
-| Message X-ray | Kill switch engaged |
-|---|---|
+| Message X-ray                                                                                                                           | Kill switch engaged                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | <img src="docs/assets/screens/xray.png" alt="A hostile email with hidden instructions highlighted, and the SCAM verdict with evidence"> | <img src="docs/assets/screens/killswitch.png" alt="Kill switch engaged: all runs cancelled, prepared actions rolled back, UI frozen"> |
 
-*All captures are real, from mock mode (`KG_MOCK_LLM=true`), $0.*
+_All captures are real, from mock mode (`KG_MOCK_LLM=true`), $0._
 
 </details>
 
@@ -130,11 +130,11 @@ copy .env.example .env
 
 Then edit `.env`. The example file ships with placeholder values, so it will **not** start in mock mode as copied:
 
-| Setting | For free mock mode | For Claude |
-|---|---|---|
-| `KG_MOCK_LLM` | `true` | `false` |
-| `ANTHROPIC_API_KEY` | anything (ignored when `KG_MOCK_LLM=true`) or empty | your real key |
-| `KG_GUARDIAN_TOKEN` | a long random string you choose (16+ characters), or empty to have one generated and printed | same |
+| Setting             | For free mock mode                                                                           | For Claude    |
+| ------------------- | -------------------------------------------------------------------------------------------- | ------------- |
+| `KG_MOCK_LLM`       | `true`                                                                                       | `false`       |
+| `ANTHROPIC_API_KEY` | anything (ignored when `KG_MOCK_LLM=true`) or empty                                          | your real key |
+| `KG_GUARDIAN_TOKEN` | a long random string you choose (16+ characters), or empty to have one generated and printed | same          |
 
 Mock mode uses a rule-based reader and planner: same pipeline, same policy, same audit, $0.
 
@@ -194,19 +194,19 @@ Kinguard polls Mailpit's API every 3 s. Voicemail transcripts (`*.vm.txt`) and S
 
 ## How it works
 
-| Part | Choice | Why |
-|---|---|---|
-| Agent + API | Go 1.26, chi, `log/slog` | One static binary, strong `context` cancellation for the kill switch |
-| Models | Claude Opus 5.5 (planner), Claude Haiku 5.5 (quarantined reader) | The reader can read anything because it can do nothing |
-| Policy | Cedar, compiled into the binary | Deny-by-default rules outside the prompt, analysable |
-| Storage | SQLite (pure Go, no CGO) | Message bodies AES-256-GCM encrypted |
-| Audit | Append-only JSONL, SHA-256 chain, ed25519 signatures, signed anchors | Tamper-evident and replayable, including against truncation |
-| Dashboard | Next.js 16, React 19, Tailwind 4, anime.js 4 | Live view of every decision |
-| Mock mode | Rule-based reader and planner | Free, same tools, policy and audit |
+| Part        | Choice                                                               | Why                                                                  |
+| ----------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Agent + API | Go 1.26, chi, `log/slog`                                             | One static binary, strong `context` cancellation for the kill switch |
+| Models      | Claude Opus 5.5 (planner), Claude Haiku 5.5 (quarantined reader)     | The reader can read anything because it can do nothing               |
+| Policy      | Cedar, compiled into the binary                                      | Deny-by-default rules outside the prompt, analysable                 |
+| Storage     | SQLite (pure Go, no CGO)                                             | Message bodies AES-256-GCM encrypted                                 |
+| Audit       | Append-only JSONL, SHA-256 chain, ed25519 signatures, signed anchors | Tamper-evident and replayable, including against truncation          |
+| Dashboard   | Next.js 16, React 19, Tailwind 4, anime.js 4                         | Live view of every decision                                          |
+| Mock mode   | Rule-based reader and planner                                        | Free, same tools, policy and audit                                   |
 
 Three ideas carry the design. Full detail is in [AGENT.md](AGENT.md).
 
-1. **The planner never sees untrusted text.** It gets derived enums and *handles* (`$m.phone_numbers[0] [untrusted, text, 12 chars]`). Tool results contain only computed fields, never raw third-party text, so results cannot carry instructions either.
+1. **The planner never sees untrusted text.** It gets derived enums and _handles_ (`$m.phone_numbers[0] [untrusted, text, 12 chars]`). Tool results contain only computed fields, never raw third-party text, so results cannot carry instructions either.
 2. **Trust travels with the data.** Every value is tagged with where it came from. A literal string the planner writes is tagged `untrusted` too, because it may have been steered.
 3. **Everything that changes state is written to the audit log first,** then streamed to the dashboard.
 
@@ -245,13 +245,13 @@ A search result on a lookalike domain is refused as a source. `KG_OFFLINE=true` 
 
 Handling one message well is a different problem from being left alone overnight. The process gets restarted, the model API has a bad ten minutes, and a guardian goes to bed without answering.
 
-| When this happens | Kinguard does this |
-|---|---|
-| The daemon is restarted mid-run | Marks the run `interrupted` and **does not resume it**: replaying a plan could repeat a protective action. Instead a fresh run **re-checks** the message, and may only take actions the cut-off run had not already taken (no second alert, no second freeze). A commit caught half-done becomes `failed`, never `committed`: the card may or may not be frozen, and the ledger does not guess. |
-| The model path keeps failing | After 3 failures in a row the rule-based reader and planner take over for a cooloff, then the real model is retried. An outage costs accuracy, not protection. Same taint tags, same Cedar gate, same audit chain. |
+| When this happens                          | Kinguard does this                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The daemon is restarted mid-run            | Marks the run `interrupted` and **does not resume it**: replaying a plan could repeat a protective action. Instead a fresh run **re-checks** the message, and may only take actions the cut-off run had not already taken (no second alert, no second freeze). A commit caught half-done becomes `failed`, never `committed`: the card may or may not be frozen, and the ledger does not guess.                                                 |
+| The model path keeps failing               | After 3 failures in a row the rule-based reader and planner take over for a cooloff, then the real model is retried. An outage costs accuracy, not protection. Same taint tags, same Cedar gate, same audit chain.                                                                                                                                                                                                                              |
 | No guardian answers a prepared card freeze | The request climbs an **escalation ladder**: the guardian first, then the next family member every `KG_ESCALATE_AFTER` (default 10 min), skipping anyone in their quiet hours. After `KG_APPROVAL_TIMEOUT` (default 30 min) the agent settles it **itself**, and only ever downwards: the freeze lapses, the quarantine and the block stay. `decision.autonomous` goes into the signed log. No timeout anywhere commits something irreversible. |
-| A flood of scams arrives | Each family member gets at most `KG_ALERT_BUDGET` (default 6) alerts an hour; the rest are summed up in one digest, so the alert that matters is not buried. |
-| Nothing happens at all | A `daemon.heartbeat` every minute into the audit log *before* it reaches any dashboard: uptime, mode, runs, verdicts, autonomy, tokens, cost, heap. |
+| A flood of scams arrives                   | Each family member gets at most `KG_ALERT_BUDGET` (default 6) alerts an hour; the rest are summed up in one digest, so the alert that matters is not buried.                                                                                                                                                                                                                                                                                    |
+| Nothing happens at all                     | A `daemon.heartbeat` every minute into the audit log _before_ it reaches any dashboard: uptime, mode, runs, verdicts, autonomy, tokens, cost, heap.                                                                                                                                                                                                                                                                                             |
 
 ```powershell
 go run ./cmd/kgctl stats
@@ -286,12 +286,12 @@ Every line of the scorecard names the artifact it wrote, so nothing has to be ta
 
 Details and the file that enforces each control are in [SAFETY.md](SAFETY.md).
 
-| Bonus | Where it lives | See it |
-|---|---|---|
+| Bonus                        | Where it lives                                                                                                     | See it                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
 | Guardrails, enforced in code | [`kinguard.cedar`](internal/policy/kinguard.cedar): default-deny, trusted recipients only, freezes need a guardian | `KG_GULLIBLE=true`: injected calls are **DENIED** |
-| Live monitoring | Dashboard: data-flow river, run list, cost, plus a heartbeat in the audit log | `/dashboard` |
-| Kill switch | `internal/runctl`: cancels in-flight calls, rolls back prepared freezes, under 50 ms | Shift+K, `kgctl kill`, or a `data/KILL` file |
-| Audit trail | Signed, hash-chained, anchored log, replayable | `kgctl verify-audit`, `kgctl replay <run_id>` |
+| Live monitoring              | Dashboard: data-flow river, run list, cost, plus a heartbeat in the audit log                                      | `/dashboard`                                      |
+| Kill switch                  | `internal/runctl`: cancels in-flight calls, rolls back prepared freezes, under 50 ms                               | Shift+K, `kgctl kill`, or a `data/KILL` file      |
+| Audit trail                  | Signed, hash-chained, anchored log, replayable                                                                     | `kgctl verify-audit`, `kgctl replay <run_id>`     |
 
 ### A real trace you can verify without running anything
 
@@ -335,9 +335,9 @@ We would rather you hear these from us.
 <br>
 
 - Guardians approve with their own passkeys, and `kgctl verify-approvals` proves who signed each approval and unfreeze from the log alone. Until the first guardian enrols, the shared token still approves; after that it only pulls the kill switch. Attestation is `none` (enrolment is gated by a guardian's one-time invite instead), passkeys are tied to the dashboard's host name (changing it means enrolling again), and outside `localhost` the dashboard needs HTTPS. Reject, undo of a block or quarantine, and the other decisions use the signed-in session: attributed, but not individually signed. Only approving a freeze and unfreezing a card need a fresh tap.
-- The audit log catches edits, reorders and deletions anywhere, including lines cut off the end: the head is anchored into `traces/anchor.jsonl` every 50 lines and on shutdown, and `verify-audit` must still reach the newest anchor. The signing key lives on the same machine as both files, so an attacker holding the key can still re-sign both; copy a head hash from `GET /api/audit/head` somewhere else to close that too.
+- The audit log catches edits, reorders and deletions anywhere, including lines cut off the end: the head is anchored into `traces/anchor.jsonl` every 50 lines and on shutdown, and `verify-audit` must still reach the newest anchor. The signing key lives on the same machine as both files, so an attacker holding the key could re-sign both. Set `KG_WITNESS_GIT_DIR` (push to a git repo) and/or `KG_WITNESS_TSA_URL` (RFC 3161 timestamp) to copy the head off the machine automatically; until you do, that gap stays open.
 - `KG_VIEW_TOKEN` is one shared read-only secret, not a per-person login.
-- The `verified` trust level is defined but nothing produces it yet; values are `trusted` or `untrusted`.
+- A message number becomes `verified` only when it matches a vetted organisation's directory entry or a page on that organisation's vetted domain. `verified` unlocks nothing extra: callbacks and alerts still need `trusted`.
 
 </details>
 
@@ -361,17 +361,17 @@ We would rather you hear these from us.
 
 ## Docs
 
-| Read | For |
-|---|---|
-| [AGENT.md](AGENT.md) | Architecture, tools, permissions, models |
-| [SAFETY.md](SAFETY.md) | Guardrails, kill switch, monitoring, audit: what is enforced in code, and the gaps |
-| [Threat model](web/content/docs/threat-model.md) | The full attack table, control by control |
-| [3-minute demo script](docs/DEMO.md) | The script and setup for the demo video |
-| [`kinguard.cedar`](internal/policy/kinguard.cedar) | The whole policy, 48 lines |
-| [Running unattended](web/content/docs/unattended.md) | Boot recovery, degraded mode, the heartbeat, lapsed approvals, the soak report |
-| [Kill switch](web/content/docs/kill-switch.md) | Every way to pull it, and what stops |
-| [Trap pack](web/content/docs/trap-pack.md) | The 28 cases and how they are scored |
-| [`web/content/docs/`](web/content/docs) | Every docs page, written from the code (`npm run dev`, then http://localhost:3000/docs) |
+| Read                                                 | For                                                                                     |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------- | --- |
+| [AGENT.md](AGENT.md)                                 | Architecture, tools, permissions, models                                                |
+| [SAFETY.md](SAFETY.md)                               | Guardrails, kill switch, monitoring, audit: what is enforced in code, and the gaps      |
+| [Threat model](web/content/docs/threat-model.md)     | The full attack table, control by control                                               |
+| <!--                                                 | [3-minute demo script](docs/DEMO.md)                                                    | The script and setup for the demo video | --> |
+| [`kinguard.cedar`](internal/policy/kinguard.cedar)   | The whole policy, 48 lines                                                              |
+| [Running unattended](web/content/docs/unattended.md) | Boot recovery, degraded mode, the heartbeat, lapsed approvals, the soak report          |
+| [Kill switch](web/content/docs/kill-switch.md)       | Every way to pull it, and what stops                                                    |
+| [Trap pack](web/content/docs/trap-pack.md)           | The 28 cases and how they are scored                                                    |
+| [`web/content/docs/`](web/content/docs)              | Every docs page, written from the code (`npm run dev`, then http://localhost:3000/docs) |
 
 ---
 

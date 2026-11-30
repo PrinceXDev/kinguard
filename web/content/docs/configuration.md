@@ -53,6 +53,10 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
 | `KG_AUDIT_MAX_LINES` | `100000` | Start a new audit file when the live `audit.jsonl` reaches this many lines. The old file is renamed `audit.<last seq>.jsonl`, the new one opens with a signed `log.rotated` entry naming the old file's last hash, and `kgctl verify-audit` follows the chain across files. Old files are never deleted by Kinguard. `0` turns this limit off. |
 | `KG_AUDIT_MAX_MB` | `64` | Same, by file size. Whichever limit is reached first rotates. `0` turns this limit off. |
+| `KG_WITNESS_GIT_DIR` | empty (off) | A git clone the daemon may write to. Every witnessed anchor is appended to `kinguard-anchors.jsonl` there and committed. See [Audit log](/docs/audit-log#copying-the-head-off-the-machine). |
+| `KG_WITNESS_GIT_PUSH` | `true` | Push after each commit. `false` only commits locally, which does not take the head off the machine on its own. |
+| `KG_WITNESS_TSA_URL` | empty (off) | An RFC 3161 timestamp authority, e.g. `https://freetsa.org/tsr`. The signed token for each witnessed head is saved in `traces/witness/`. |
+| `KG_WITNESS_EVERY` | `1` | Witness every Nth anchor (anchors are written every 50 audit lines). The anchor written at shutdown is always witnessed. |
 | `KG_DEGRADE_AFTER` | `3` | Consecutive model failures before the rule-based reader and planner take over. |
 | `KG_DEGRADE_COOLOFF` | `1m` | How long the model path stays skipped before it is retried. |
 | `KG_RETENTION` | `0` (keep forever) | How long message content (subject, body and stored headers) is kept. Days (`30d`) or a Go duration (`720h`). Minimum `48h`, because a restart re-checks messages from the last 24 hours; a shorter value stops the daemon at startup. See [Data retention](#data-retention). |

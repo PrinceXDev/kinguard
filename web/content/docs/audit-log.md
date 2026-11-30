@@ -112,8 +112,33 @@ anchored:  the chain reaches seq 2700, as committed in traces/anchor.jsonl
 
 Anchors only ever move forward, so an anchor file rewritten to claim a lower sequence is rejected outright.
 
-:::note Take the head off the machine
-`GET /api/audit/head` returns the current `{seq, hash}`. Paste it into a commit message, a chat, or the README, and the log becomes impossible to shorten without contradicting something the agent cannot reach. That is the only version of this that survives an attacker who holds the signing key.
+## Copying the head off the machine
+
+The signing key sits next to the log, so an attacker who holds it can re-sign a shortened log *and* its anchor file. The fix is a copy of the head somewhere this machine cannot rewrite. Kinguard can do that automatically (`internal/witness`): every Nth anchor, and always the one written at shutdown, is sent to one or both of these.
+
+| Destination | Setting | What it proves |
+|---|---|---|
+| A git repo | `KG_WITNESS_GIT_DIR` (a clone with a remote and push access) | The head existed by the time of the pushed commit. Rewriting it means rewriting history on a server the attacker does not control. |
+| An RFC 3161 timestamp authority | `KG_WITNESS_TSA_URL` | A third party signed "this hash existed at this time". The token is saved in `traces/witness/<seq>-<hash>.tsr`. |
+
+```text
+anchor written (every 50 lines)
+  → every KG_WITNESS_EVERY-th one, and the shutdown one
+  → background worker (the log never waits on the network)
+      → git: append to kinguard-anchors.jsonl, commit, push
+      → TSA: ask for a signed timestamp of the head hash, save the token
+```
+
+The TSA request timestamps the head hash itself, so a token checks with no other input:
+
+```bash
+openssl ts -verify -digest <hash> -in traces/witness/00002700-9f86d081884c.tsr -CAfile tsa-ca.pem
+```
+
+`GET /api/audit/head` returns `{seq, hash, ts}` and, when a witness is set, a `witness` map with the last copy per destination (`seq`, `hash`, `at`, and `error` if it failed). A failed copy is logged and retried with the next anchor; it never stops the daemon.
+
+:::note Which one to use
+Prefer git. A timestamp token proves *when* a hash existed, but the token itself is stored on this machine, so an attacker can delete it. A pushed commit lives somewhere else. Use both if you can, or copy the `traces/witness/` folder off the machine too. Pasting `GET /api/audit/head` into a chat by hand still works as well.
 :::
 
 `TestTruncatingTheEndIsCaught` pins the behaviour, and it asserts both halves: after truncation the **bare chain still verifies** (which is the problem) and the **anchored check fails** (which is the fix).
@@ -158,6 +183,6 @@ Be aware of what the log **does** contain: sender, subject, the short display va
 
 | Limit | Detail |
 |---|---|
-| Key on the same machine | The private key sits in `data/`, and the anchor file is signed with it too. Someone with that file can rewrite both. Anchoring raises the cost and catches careless tampering; it does not defeat an attacker holding the key. Production would keep the key elsewhere (a KMS or HSM), and a head hash copied off the machine closes it entirely. |
+| Key on the same machine | The private key sits in `data/`, and the anchor file is signed with it too. Someone with that file can rewrite both. Anchoring raises the cost and catches careless tampering; it does not defeat an attacker holding the key. Production would keep the key elsewhere (a KMS or HSM), and a head hash copied off the machine closes it entirely: set `KG_WITNESS_GIT_DIR` or `KG_WITNESS_TSA_URL` (see above). |
 | No rotation | There is no key rotation or log rotation built in. |
 | Slow dashboards | Live subscribers with a full buffer (256 events) miss events; the log still has them. Use replay. |

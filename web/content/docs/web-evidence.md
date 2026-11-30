@@ -70,6 +70,18 @@ So the evidence is asymmetric:
 
 Every result carries `evidence_direction: "mismatch_only"`, and the planner only ever adds suspicion from a mismatch. A match never reduces a score. When the answer comes from the vetted directory instead — which the *guardian* curates, not the message — the field says `"both"`, because there a match really does mean something.
 
+### When a match does count: `verified`
+
+For an organisation in the vetted directory, a match is real evidence, and the number's handle is raised from `untrusted` to `verified`:
+
+| Where the number was found | `source` | Number becomes |
+|---|---|---|
+| In the directory entry's `phones` | `vetted-directory` | `verified` |
+| On a page whose host is one of the entry's `domains` (or a subdomain) | `vetted-site` | `verified` |
+| On any other site, for any organisation | `keenable` | stays `untrusted` |
+
+The vetted-site check runs only when the directory entry lacks the number, and only online. It can only add a match: if the page is unreadable, lists no numbers, or lacks this one, the directory's answer stands. The search still uses the message's organisation name, so the domain allowlist is what makes a hit mean something — `medicare.gov.help-desk.top` and `medicare-support.com` are both rejected.
+
 ### 3. Silence is not evidence
 
 Most web pages list no phone numbers at all. If a page comes back with none, reporting "the number is not published here" would manufacture evidence out of nothing, and every message would look like a scam.

@@ -20,6 +20,7 @@ func TestPolicy(t *testing.T) {
 		{"alert trusted family", Request{Tool: "alert_family", ArgTrust: map[string]taint.Trust{"recipient": taint.Trusted}}, true, "alert-only-trusted-family"},
 		{"alert number from message", Request{Tool: "alert_family", ArgTrust: map[string]taint.Trust{"recipient": taint.Untrusted}}, false, "default-deny"},
 		{"alert verified is still not family", Request{Tool: "alert_family", ArgTrust: map[string]taint.Trust{"recipient": taint.Verified}}, false, "default-deny"},
+		{"callback verified number is still forbidden", Request{Tool: "offer_safe_callback", ArgTrust: map[string]taint.Trust{"number": taint.Verified}}, false, "callback-never-from-message"},
 		{"freeze trusted card", Request{Tool: "prepare_card_freeze", ArgTrust: map[string]taint.Trust{"card_id": taint.Trusted}}, true, "freeze-only-trusted-card"},
 		{"freeze card from message", Request{Tool: "prepare_card_freeze", ArgTrust: map[string]taint.Trust{"card_id": taint.Untrusted}}, false, "default-deny"},
 		{"lookup untrusted domain", Request{Tool: "lookup_domain", ArgTrust: map[string]taint.Trust{"domain": taint.Untrusted}}, true, "read-only-investigation"},

@@ -53,7 +53,7 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 - `config/family.json` is the root of trust. A wrong number there is trusted.
 - Until the first guardian enrols a passkey, the shared `KG_GUARDIAN_TOKEN` still approves actions.
 - Rejecting, undoing a block or quarantine, forgetting and re-arming use the signed-in session and are attributed, but not individually signed.
-- The signing key sits on the same host as the log. An attacker holding it can re-sign both files; copy a head hash from `GET /api/audit/head` elsewhere to close that.
+- The signing key sits on the same host as the log. An attacker holding it can re-sign both files; set `KG_WITNESS_GIT_DIR` and/or `KG_WITNESS_TSA_URL` so the head is copied off the machine automatically (off by default).
 - `quarantine_message` marks the message only in Kinguard's database; the real mailbox is unchanged.
 - With `KG_VIEW_TOKEN` empty, read endpoints are open to anything that can reach the port. Keep the API on `127.0.0.1`.
 - Voicemail is handled as transcripts. No voice-clone detection from audio.

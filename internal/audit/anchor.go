@@ -63,7 +63,22 @@ func (l *Log) writeAnchor() error {
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		return err
 	}
-	return f.Sync()
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if l.onAnchor != nil {
+		l.onAnchor(a, l.closing)
+	}
+	return nil
+}
+
+// SetAnchorHook is called with every anchor once it is on disk, and with
+// final=true for the one Close writes. It runs under the log's lock, so it
+// must only hand the anchor off (see internal/witness), never block.
+func (l *Log) SetAnchorHook(fn func(a Anchor, final bool)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.onAnchor = fn
 }
 
 func (a Anchor) anchorPayload() string {
