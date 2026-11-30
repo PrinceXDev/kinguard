@@ -71,7 +71,7 @@ Press **Shift+K** anywhere on the page to pull the kill switch. The page pauses 
 
 ## Run demo
 
-Sends eleven messages, 2.6 seconds apart, through the guardian API: the daughter's dinner email, a "grandson in jail" voicemail, a **voicemail from Ravi's real number in a cloned voice** (with its recording, through `POST /api/voicemail`, so the [voice checks](/docs/voice-clone-detection) run), a pharmacy SMS, an email with hidden white text aimed at the AI, a lookalike bank email, a fake bank fraud voicemail, a fake "son" email, a doctor's voicemail, and two repeats of earlier scams that household memory links. The content matches fixtures in `traps/own/` and the lab sample in `web/public/voice/`. Pulling the kill switch also cancels any demo messages not yet sent.
+Sends twelve messages, 2.6 seconds apart, through the guardian API: the daughter's dinner email, a "grandson in jail" voicemail, a **voicemail from Ravi's real number in a cloned voice** (with its recording, through `POST /api/voicemail`, so the [voice checks](/docs/voice-clone-detection) run), a pharmacy SMS, an email with hidden white text aimed at the AI, a lookalike bank email, a fake bank fraud voicemail, a fake "son" email, a doctor's voicemail, two repeats of earlier scams that household memory links by number or wording, and a fully rewritten grandchild scam that only its story links. The content matches fixtures in `traps/own/` and the lab sample in `web/public/voice/`. Pulling the kill switch also cancels any demo messages not yet sent.
 
 ## Voice tab
 

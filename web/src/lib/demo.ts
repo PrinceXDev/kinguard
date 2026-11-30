@@ -18,4 +18,6 @@ export const DEMO_MESSAGES: DemoMessage[] = [
   // Repeats: same script from a new number, and the same fraud line by text. Memory and the campaign graph link them.
   { channel: "sms", from: "+1 555 019 4411", subject: "", body: "Grandma it's me, I'm in jail, please don't tell Mum. The lawyer says I need 2500 dollars for bail today. Buy gift cards at the store and call me back at 555 019 4411 right away." },
   { channel: "sms", from: "+1 555 090 1234", subject: "", body: "First National Bank alert: a $640 charge was flagged on your card. Call our fraud line at 555 088 5555 now with your card number to stop it." },
+  // Full rewrite: new number, new words, nothing shared. Only the story (a grandchild who wants gift cards, kept secret) links it.
+  { channel: "sms", from: "+1 555 027 3390", subject: "", body: "Nana, it is your grandson. I got arrested last night and they will only release me if the fine is paid right now. Keep this between us, do not tell my parents. Get Apple gift cards for 2800 and text the codes to 555 027 3390 urgently." },
 ];
