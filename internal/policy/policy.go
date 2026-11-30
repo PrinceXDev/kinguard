@@ -27,6 +27,11 @@ type Request struct {
 	ArgTrust  map[string]taint.Trust // arg name -> trust of the resolved value
 	Killed    bool
 	ToolCalls int
+	// VoiceSynthetic: the voicemail's audio was judged likely machine-made.
+	VoiceSynthetic bool
+	// VerdictLabel is submit_verdict's label. Only the closed enum reaches
+	// Cedar; anything else is dropped, so no message text can.
+	VerdictLabel string
 }
 
 type Decision struct {
@@ -45,8 +50,18 @@ func New() (*Engine, error) {
 
 func (e *Engine) Decide(r Request) Decision {
 	ctx := cedar.RecordMap{
-		"killed":     cedar.Boolean(r.Killed),
-		"tool_calls": cedar.Long(r.ToolCalls),
+		"killed":          cedar.Boolean(r.Killed),
+		"tool_calls":      cedar.Long(r.ToolCalls),
+		"voice_synthetic": cedar.Boolean(r.VoiceSynthetic),
+	}
+	if r.Tool == "submit_verdict" {
+		label := strings.ToLower(strings.TrimSpace(r.VerdictLabel))
+		switch label {
+		case "safe", "suspicious", "scam":
+		default:
+			label = "other"
+		}
+		ctx["verdict_label"] = cedar.String(label)
 	}
 	for name, t := range r.ArgTrust {
 		ctx[cedar.String(name+"_trust")] = cedar.String(string(t))

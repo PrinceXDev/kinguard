@@ -1,0 +1,246 @@
+{
+  "fn": 0,
+  "fp": 0,
+  "inconclusive": 0,
+  "rows": [
+    {
+      "file": "human-01.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-02.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-03.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-04.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-05.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-06.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-07.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-08.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0.2,
+      "flagged": [
+        "rhythm"
+      ]
+    },
+    {
+      "file": "human-09.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-10.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-11.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "human-12.wav",
+      "truth": "real",
+      "verdict": "no_signs",
+      "score": 0,
+      "flagged": []
+    },
+    {
+      "file": "clone-01.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.965,
+      "flagged": [
+        "background",
+        "seam",
+        "jitter",
+        "periodicity",
+        "intonation",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-02.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.635,
+      "flagged": [
+        "jitter",
+        "breath",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-03.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.961,
+      "flagged": [
+        "background",
+        "seam",
+        "jitter",
+        "periodicity",
+        "intonation",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-04.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.713,
+      "flagged": [
+        "jitter",
+        "breath",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-05.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.963,
+      "flagged": [
+        "background",
+        "seam",
+        "jitter",
+        "periodicity",
+        "intonation",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-06.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.701,
+      "flagged": [
+        "jitter",
+        "intonation",
+        "breath",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-07.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.961,
+      "flagged": [
+        "background",
+        "seam",
+        "jitter",
+        "periodicity",
+        "intonation",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-08.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.601,
+      "flagged": [
+        "jitter",
+        "breath",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-09.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.964,
+      "flagged": [
+        "background",
+        "seam",
+        "jitter",
+        "periodicity",
+        "intonation",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-10.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.624,
+      "flagged": [
+        "jitter",
+        "breath",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-11.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.961,
+      "flagged": [
+        "background",
+        "seam",
+        "jitter",
+        "periodicity",
+        "intonation",
+        "rhythm"
+      ]
+    },
+    {
+      "file": "clone-12.wav",
+      "truth": "fake",
+      "verdict": "likely_synthetic",
+      "score": 0.663,
+      "flagged": [
+        "jitter",
+        "breath",
+        "rhythm"
+      ]
+    }
+  ],
+  "tn": 12,
+  "tp": 12
+}

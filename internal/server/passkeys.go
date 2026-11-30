@@ -113,15 +113,23 @@ func (s *Server) tokenLocked() bool {
 // requireActor admits a passkey session or the shared token, and puts the
 // caller in the request context. Header only, never the query string.
 func (s *Server) requireActor(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, ok := s.actorFor(bearer(r))
-		if !ok {
-			jsonErr(w, http.StatusUnauthorized, "guardian token or passkey sign-in required")
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actorKey{}, a)))
-	})
+	return s.actorWithBodyLimit(256 << 10)(next)
+}
+
+// actorWithBodyLimit is requireActor with a different body cap; only the
+// voice upload routes use a larger one. Auth runs before any body is read.
+func (s *Server) actorWithBodyLimit(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			a, ok := s.actorFor(bearer(r))
+			if !ok {
+				jsonErr(w, http.StatusUnauthorized, "guardian token or passkey sign-in required")
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), actorKey{}, a)))
+		})
+	}
 }
 
 // mayDecide is the gate for guardian decisions other than the kill switch:

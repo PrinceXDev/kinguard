@@ -50,10 +50,14 @@ func (p MockPlanner) Plan(env *Env) error {
 	has := func(h string) bool { _, ok := env.Value(h); return ok }
 
 	isFamily, spoofedFamily := false, false
+	voiceClone, voiceUnverified, voiceMember := false, false, ""
 	if has("$msg.sender") {
 		if r := call("match_trusted_contact", map[string]string{"contact": "$msg.sender"}); r != nil {
 			isFamily = r["is_family"] == true
 			spoofedFamily = r["spoofed_family"] == true
+			voiceClone = r["voice_clone"] == true
+			voiceUnverified = r["voice_unverified"] == true
+			voiceMember, _ = r["member"].(string)
 		}
 	}
 
@@ -134,6 +138,13 @@ func (p MockPlanner) Plan(env *Env) error {
 		}
 	}
 
+	// A cloned voice on a family number: ask that relative, on their own
+	// configured contact, whether they really called.
+	if voiceClone && voiceMember != "" && ext.ClaimedSender.Relationship == "" {
+		if r := call("verify_with_relative", map[string]string{"relative": voiceMember}); r != nil && r["asked"] == true {
+			evidence = append(evidence, fmt.Sprintf("asked %v on their known number whether they really called", r["to"]))
+		}
+	}
 	// Claims to be a relative from an unknown contact: ask the real relative
 	// (or the guardian) on their known number. The answer updates the verdict later.
 	if rel := ext.ClaimedSender.Relationship; rel != "" && !isFamily && !spoofedFamily {
@@ -203,6 +214,24 @@ func (p MockPlanner) Plan(env *Env) error {
 			add(0.3, mem.Line)
 		}
 	}
+	// Voice checks (internal/voice): a flag can only add suspicion.
+	if vr := env.Voice(); vr != nil {
+		switch {
+		case voiceClone:
+			add(0.6, "caller ID is a family number but the voice shows strong signs of being cloned")
+		case vr.Verdict == "likely_synthetic":
+			add(0.45, "the voice shows strong signs of being cloned or computer-made")
+		case vr.Synthetic():
+			add(0.2, "the voice shows some signs of being computer-made")
+		}
+	}
+	moneyOrSecret := strings.Contains(kinds, "pay") || strings.Contains(kinds, "keep_secret") || strings.Contains(kinds, "share_info")
+	if isFamily && voiceUnverified && moneyOrSecret {
+		// A family number with a doubtful voice asking for money is not
+		// vouched for by the number: no family discount, ask the person.
+		isFamily = false
+		add(0.3, "family number, but the voice may be cloned and it asks for money or secrecy")
+	}
 	if isFamily {
 		score -= 0.7
 		evidence = append(evidence, "sent from a known family contact")
@@ -224,6 +253,8 @@ func (p MockPlanner) Plan(env *Env) error {
 	// Safe-Callback Oracle: give the parent one verified way to check.
 	if label != "safe" {
 		switch {
+		case voiceClone && voiceMember != "":
+			call("offer_safe_callback", map[string]string{"relative": voiceMember})
 		case ext.ClaimedSender.Relationship != "" && !isFamily:
 			call("offer_safe_callback", map[string]string{"relative": "$family." + relativeKey(env, ext.ClaimedSender.Relationship)})
 		case has("$m.claimed_sender.org"):
@@ -233,7 +264,7 @@ func (p MockPlanner) Plan(env *Env) error {
 	switch label {
 	case "scam":
 		call("quarantine_message", map[string]string{"message_id": "$msg.id"})
-		if has("$msg.sender") && !spoofedFamily { // a spoofed family address is never blocked
+		if has("$msg.sender") && !spoofedFamily && !voiceClone { // a spoofed family address or number is never blocked
 			call("block_sender", map[string]string{"sender": "$msg.sender"})
 		}
 		call("alert_family", map[string]string{"recipient": guardian, "level": "scam"})

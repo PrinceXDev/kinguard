@@ -66,6 +66,11 @@ when { context.killed == true };
 @id("tool-call-budget")
 forbid (principal, action, resource)
 when { context.tool_calls >= 12 };
+
+@id("no-safe-verdict-for-cloned-voice")
+forbid (principal, action == Action::"submit_verdict", resource)
+when { context.voice_synthetic == true && context has verdict_label &&
+       context.verdict_label != "suspicious" && context.verdict_label != "scam" };
 ```
 
 ## What Cedar is asked
@@ -80,8 +85,10 @@ when { context.tool_calls >= 12 };
 | `context.killed` | whether the kill switch is engaged |
 | `context.tool_calls` | how many calls this run made **before** this one |
 | `context.<arg>_trust` | one entry per argument: `trusted`, `verified` or `untrusted` |
+| `context.voice_synthetic` | whether the voicemail's audio was judged likely cloned (Go measurement, see [voice clone detection](/docs/voice-clone-detection)) |
+| `context.verdict_label` | `submit_verdict` only: `safe`, `suspicious`, `scam`, or `other` for anything else |
 
-No argument text is ever placed in the context.
+No argument text is ever placed in the context; the verdict label is reduced to that closed set first.
 
 ## Rule by rule
 
@@ -110,6 +117,10 @@ When the kill switch is engaged, every action is forbidden. A `forbid` always be
 ### `tool-call-budget` (forbid)
 
 Forbids any call once the run has already made 12. Since `tool_calls` counts the calls **before** the current one, calls 1 to 12 can pass and the 13th is refused. Denied calls count too, so a planner stuck retrying a denied call burns its own budget.
+
+### `no-safe-verdict-for-cloned-voice` (forbid)
+
+When the audio checks judged the voice likely cloned, `submit_verdict` may only say `suspicious` or `scam`. A label outside the enum (including a different case or injected text) counts as `other` and is refused too. A hijacked or fooled planner cannot call a cloned voice safe; if it never submits an allowed verdict, the run ends with the fail-closed `suspicious` fallback.
 
 ## What you get back
 

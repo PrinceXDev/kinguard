@@ -79,6 +79,10 @@ Grandma it's me, I'm in jail, please don't tell Mum. Buy gift cards and call me 
 
 Without the blank line, the whole file is treated as headers and the transcript is empty.
 
+### Voicemail recording: `*.vm.wav`
+
+Put the recording next to its transcript with the same name (`grandson.vm.wav` beside `grandson.vm.txt`). Kinguard analyses the audio for signs of a cloned voice, moves both files to `processed/` and sends one message. The audio itself is not stored. A `.vm.wav` with no transcript is handled on its own after 10 seconds. See [voice clone detection](/docs/voice-clone-detection).
+
 ### SMS or any message: `*.json`
 
 ```json title="data/inbox/toll.json"

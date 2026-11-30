@@ -76,6 +76,17 @@ func (s *Server) metrics(w http.ResponseWriter, _ *http.Request) {
 			gauge("kinguard_cost_usd", "Estimated model spend, from token counts and list prices.",
 				agent.Cost(s.Planner, st.TokensIn, st.TokensOut))
 		}
+		if vs, err := s.voiceStats(); err == nil && vs.Total > 0 {
+			// Rolling window over the newest 1000 checks, so gauges, not counters.
+			gauge("kinguard_voice_checks", "Voice recordings analysed, by verdict (newest 1000).", vs.ByVerdict["likely_synthetic"], "verdict", "likely_synthetic")
+			for _, v := range []string{"possibly_synthetic", "no_signs", "inconclusive"} {
+				writeSample(&b, "kinguard_voice_checks", vs.ByVerdict[v], "verdict", v)
+			}
+			gauge("kinguard_voice_decode_errors", "Uploads that were not readable audio (newest 1000).", vs.Errors)
+			gauge("kinguard_voice_latency_ms", "Voice analysis latency.", vs.LatencyP50, "quantile", "0.5")
+			writeSample(&b, "kinguard_voice_latency_ms", vs.LatencyP95, "quantile", "0.95")
+			gauge("kinguard_voice_flagged_safe", "Likely-synthetic voicemails that ended safe; must stay 0.", vs.Agent.FlaggedSafe)
+		}
 		if ps, err := s.Store.ListPending("prepared"); err == nil {
 			gauge("kinguard_pending_approvals", "Prepared actions waiting for a guardian.", len(ps))
 		}

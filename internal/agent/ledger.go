@@ -58,6 +58,9 @@ func (e *Env) evidenceLine() string {
 	if e.sender.AuthFailed {
 		parts = append(parts, "sender failed email authentication")
 	}
+	if e.voice.Synthetic() {
+		parts = append(parts, "voice: "+e.voice.Verdict)
+	}
 	return strings.Join(parts, "; ")
 }
 

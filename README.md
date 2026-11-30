@@ -321,7 +321,7 @@ We would rather you hear these from us.
 
 - The mock rules were tuned on our own 25 fixtures; treat that score as a regression test, not a detection rate. The official Trap Pack and real Claude runs are the real test.
 - Detection can miss novel scams. The policy engine limits **damage** (no money moves, no messages to strangers), not the number of misses.
-- Voicemail is handled as transcripts. No voice-clone detection from audio.
+- Voice-clone detection listens to voicemail audio with eight hand-tuned acoustic checks (`internal/voice`). Thresholds were calibrated on synthetic lab fixtures, not a large real corpus: a flag is evidence, a clean result proves nothing, and accuracy is measured from guardian labels on the Voice tab. See [voice clone detection](web/content/docs/voice-clone-detection.md).
 - The bank is a mock; a real card freeze needs a bank partner. The vetted official-contacts list is still hand-maintained, but anything it does not know now goes to a live web check (`check_official_number`, backed by Keenable), which reads one page and only ever raises suspicion.
 - Household memory links only on exact numbers, sites and senders, or close wording. A scammer who changes all of them is a new campaign.
 - Brand lookalike checks match substrings, so they give false hits (for example, `firstnational` contains `irs`). The same check refuses a lookalike domain as a source for the web lookup, so a false hit there costs a check rather than causing a wrong answer.

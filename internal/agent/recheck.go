@@ -46,6 +46,7 @@ func (a *Agent) Recheck(interruptedRunID string) (Outcome, error) {
 	} else if channel == "email" {
 		m.HeadersLost = true
 	}
+	m.Voice = a.storedVoice(msgID)
 	return a.run(m, runOpts{runID: runID, recheckOf: interruptedRunID})
 }
 

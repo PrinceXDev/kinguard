@@ -142,6 +142,7 @@ func (a *Agent) Handle(m extract.Message) (Outcome, error) {
 	if !fresh {
 		return Outcome{Duplicate: true}, ErrDuplicate
 	}
+	a.saveVoice(m)
 	if out, blocked := a.handleBlocked(m); blocked {
 		return out, nil
 	}
@@ -197,6 +198,9 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 			a.bus.Emit(runID, "verdict", v)
 		}
 		_ = a.st.FinishRun(runID, state, label, conf, note, errMsg, tin, tout)
+		if m.Voice != nil {
+			a.st.SetVoiceRunLabel(runID, label)
+		}
 		a.bus.Emit(runID, "run.finished", map[string]any{"state": state, "tokens_in": tin, "tokens_out": tout, "cost_usd": cost, "error": errMsg})
 		if label == "scam" || label == "suspicious" {
 			a.campaignChanged(runID, "verdict")
@@ -226,6 +230,11 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 	}
 	env.TokensIn, env.TokensOut = usage.In, usage.Out
 	env.CostUSD = Cost(a.ext.Name(), usage.In, usage.Out)
+	if m.Voice != nil {
+		env.voice = m.Voice
+		a.st.LinkVoiceRun(m.ID, runID)
+		a.emitVoice(runID, m)
+	}
 	a.bus.Emit(runID, "handles", map[string]any{"handles": env.Handles()})
 
 	// 2. Plan + act through policy-gated tools.

@@ -29,6 +29,9 @@ type Facts struct {
 	// ClaimedOrg is the organisation the message says it is from. It is raw
 	// message text: never render it; resolve it with Directory.Find first.
 	ClaimedOrg string
+	// VoiceSynthetic: the voicemail's audio shows signs of a cloned or
+	// computer-made voice (internal/voice).
+	VoiceSynthetic bool
 }
 
 var tacticWords = map[string]string{
@@ -92,6 +95,9 @@ func (f Facts) signs() string {
 	}
 	if f.SenderMismatch {
 		parts = append(parts, "sender address doesn't match who it claims to be")
+	}
+	if f.VoiceSynthetic {
+		parts = append(parts, "the voice shows signs of being computer-made")
 	}
 	if len(parts) == 0 {
 		return ""
@@ -254,6 +260,10 @@ func ParentNote(label string, f Facts) string {
 			break
 		}
 	}
+	if f.VoiceSynthetic && label != "safe" {
+		// Said plainly: a familiar voice is no longer proof of who is calling.
+		advice = " The voice may have been made by a computer to sound like someone you know. Hang up and call them back on a number you already have."
+	}
 	switch label {
 	case "scam":
 		return "This message looks like a scam, so we've set it aside. Please don't reply, click anything or send money." + advice
@@ -283,6 +293,9 @@ func ReportText(f Facts) string {
 	}
 	if f.SenderMismatch {
 		b.WriteString("The sender's address does not match who it claims to be\n")
+	}
+	if f.VoiceSynthetic {
+		b.WriteString("Kinguard's audio checks found signs of a cloned or computer-generated voice\n")
 	}
 	b.WriteString("\n## What happened (family to fill in)\n\n- When it arrived:\n- Who it claimed to be:\n- Was anything paid or shared?:\n")
 	return b.String()

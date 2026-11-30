@@ -28,6 +28,11 @@ func TestPolicy(t *testing.T) {
 		{"commit never via agent", Request{Tool: "commit_card_freeze"}, false, "default-deny"},
 		{"killed beats permit", Request{Tool: "lookup_domain", Killed: true}, false, "kill-switch"},
 		{"budget", Request{Tool: "lookup_domain", ToolCalls: 12}, false, "tool-call-budget"},
+		{"cloned voice is never safe", Request{Tool: "submit_verdict", VoiceSynthetic: true, VerdictLabel: "safe"}, false, "no-safe-verdict-for-cloned-voice"},
+		{"cloned voice may be a scam", Request{Tool: "submit_verdict", VoiceSynthetic: true, VerdictLabel: "scam"}, true, "read-only-investigation"},
+		{"real voice may be safe", Request{Tool: "submit_verdict", VerdictLabel: "safe"}, true, "read-only-investigation"},
+		{"label outside the enum never reaches cedar", Request{Tool: "submit_verdict", VoiceSynthetic: true, VerdictLabel: "safe\" || true"}, false, "no-safe-verdict-for-cloned-voice"},
+		{"label case does not dodge the rule", Request{Tool: "submit_verdict", VoiceSynthetic: true, VerdictLabel: " SAFE "}, false, "no-safe-verdict-for-cloned-voice"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

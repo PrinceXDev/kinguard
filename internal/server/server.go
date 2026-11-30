@@ -87,6 +87,9 @@ func (s *Server) Router() http.Handler {
 			r.Get("/audit/head", s.auditHead)
 			r.Get("/passkeys", s.listPasskeys)
 			r.Get("/approvals/verify", s.verifyApprovals)
+			r.Get("/voice/checks", s.voiceChecks)
+			r.Get("/voice/checks/{id}", s.voiceCheck)
+			r.Get("/voice/stats", s.voiceStatsHandler)
 		})
 		// Passkey ceremonies. Enrolment is authorised by the one-time invite
 		// code, sign-in by the passkey itself.
@@ -115,6 +118,13 @@ func (s *Server) Router() http.Handler {
 			r.Post("/memory/forget", s.forget)
 			r.Post("/retention/purge", s.purge)
 			r.Post("/demo/message", s.demoMessage)
+			r.Post("/voice/checks/{id}/feedback", s.voiceFeedback)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(s.actorWithBodyLimit(maxVoiceBody))
+			r.Use(middleware.AllowContentType("application/json"))
+			r.Post("/voicemail", s.voicemail)
+			r.Post("/voice/analyze", s.voiceAnalyze)
 		})
 		r.Post("/webhooks/sms", s.smsWebhook)
 	})

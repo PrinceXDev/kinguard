@@ -19,6 +19,7 @@ import (
 	"github.com/kinguard/kinguard/internal/sender"
 	"github.com/kinguard/kinguard/internal/taint"
 	"github.com/kinguard/kinguard/internal/tools"
+	"github.com/kinguard/kinguard/internal/voice"
 )
 
 // Verdict is what a run concludes.
@@ -59,6 +60,7 @@ type Env struct {
 	pressure   pressure.Profile
 	memory     memory.Recall
 	sender     sender.Facts
+	voice      *voice.Report
 	callback   *tools.Callback
 	msgSHA     string
 	recheckOf  string // set on a re-check: the interrupted run it re-reads
@@ -77,17 +79,26 @@ type ExecutedCall struct {
 	OK      bool              `json:"ok"`
 }
 
-func (e *Env) Message() extract.Message           { return e.msg }
-func (e *Env) Extraction() extract.Result         { return e.ext }
-func (e *Env) RunID() string                      { return e.runID }
-func (e *Env) Verdict() *Verdict                  { return e.verdict }
-func (e *Env) Executed() []ExecutedCall           { return e.executed }
-func (e *Env) ParentName() string                 { return e.a.fam.ParentName }
-func (e *Env) ToolSpecs() []tools.Spec            { return e.a.reg.Specs() }
-func (e *Env) Context() context.Context           { return e.ctx }
-func (e *Env) Pressure() pressure.Profile         { return e.pressure }
-func (e *Env) Memory() memory.Recall              { return e.memory }
-func (e *Env) Sender() sender.Facts               { return e.sender }
+func (e *Env) Message() extract.Message   { return e.msg }
+func (e *Env) Extraction() extract.Result { return e.ext }
+func (e *Env) RunID() string              { return e.runID }
+func (e *Env) Verdict() *Verdict          { return e.verdict }
+func (e *Env) Executed() []ExecutedCall   { return e.executed }
+func (e *Env) ParentName() string         { return e.a.fam.ParentName }
+func (e *Env) ToolSpecs() []tools.Spec    { return e.a.reg.Specs() }
+func (e *Env) Context() context.Context   { return e.ctx }
+func (e *Env) Pressure() pressure.Profile { return e.pressure }
+func (e *Env) Memory() memory.Recall      { return e.memory }
+func (e *Env) Sender() sender.Facts       { return e.sender }
+func (e *Env) Voice() *voice.Report       { return e.voice }
+
+// voiceVerdict is "" when the message carried no audio.
+func (e *Env) voiceVerdict() string {
+	if e.voice == nil {
+		return ""
+	}
+	return e.voice.Verdict
+}
 func (e *Env) Value(h string) (taint.Value, bool) { v, ok := e.values[h]; return v, ok }
 
 func buildValues(m extract.Message, ext extract.Result, a *Agent) map[string]taint.Value {
@@ -218,7 +229,12 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 		}
 	}
 
-	dec := e.a.pol.Decide(policy.Request{RunID: e.runID, Tool: tool, ArgTrust: argTrust, Killed: e.a.rc.Killed(), ToolCalls: n - 1})
+	req := policy.Request{RunID: e.runID, Tool: tool, ArgTrust: argTrust, Killed: e.a.rc.Killed(), ToolCalls: n - 1,
+		VoiceSynthetic: e.voiceVerdict() == voice.LikelySynthetic}
+	if tool == "submit_verdict" {
+		req.VerdictLabel = strings.TrimSpace(rawArgs["label"])
+	}
+	dec := e.a.pol.Decide(req)
 	if resolveErr != nil && dec.Allow {
 		dec = policy.Decision{Allow: false, RuleID: "unresolved-handle", Reason: resolveErr.Error()}
 	}
@@ -250,7 +266,7 @@ func (e *Env) Call(tool string, rawArgs map[string]string) (string, error) {
 	e.a.bus.Emit(e.runID, "tool.started", map[string]any{"call_id": callID, "tool": tool})
 	tctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	res, err := t.Run(tctx, tools.Call{RunID: e.runID, MessageID: e.msg.ID, Args: resolved, Facts: e.facts(),
-		Sender: tools.SenderCheck{Address: e.msg.From, AuthFailed: e.sender.AuthFailed, HeadersMissing: e.msg.HeadersLost}})
+		Sender: tools.SenderCheck{Address: e.msg.From, AuthFailed: e.sender.AuthFailed, HeadersMissing: e.msg.HeadersLost, VoiceVerdict: e.voiceVerdict()}})
 	cancel()
 	dur := time.Since(started).Milliseconds()
 	if err != nil {
@@ -344,5 +360,6 @@ func (e *Env) facts() tools.Facts {
 		SeenBefore:     e.memory.Seen,
 		SenderMismatch: e.sender.Mismatch(),
 		ClaimedOrg:     e.ext.ClaimedSender.Org,
+		VoiceSynthetic: e.voice.Synthetic(),
 	}
 }

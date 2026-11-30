@@ -22,6 +22,7 @@ import (
 	"github.com/kinguard/kinguard/internal/agent"
 	"github.com/kinguard/kinguard/internal/extract"
 	"github.com/kinguard/kinguard/internal/runctl"
+	"github.com/kinguard/kinguard/internal/voice"
 )
 
 type Handler interface {
@@ -243,6 +244,10 @@ func (f *Folder) scan() {
 			continue
 		}
 		p := filepath.Join(f.Dir, e.Name())
+		if strings.HasSuffix(e.Name(), ".vm.wav") {
+			f.loneAudio(p, e)
+			continue
+		}
 		m, err := ParseFile(p)
 		if err != nil {
 			continue
@@ -250,8 +255,53 @@ func (f *Folder) scan() {
 		if err := os.Rename(p, filepath.Join(f.Dir, "processed", e.Name())); err != nil {
 			continue
 		}
+		// A voicemail transcript may come with its recording: name.vm.wav.
+		if m.Channel == "voicemail" && strings.HasSuffix(e.Name(), ".vm.txt") {
+			wav := strings.TrimSuffix(p, ".vm.txt") + ".vm.wav"
+			if r, ok := AnalyzeFile(wav); ok {
+				m.Voice = r
+				_ = os.Rename(wav, filepath.Join(f.Dir, "processed", filepath.Base(wav)))
+			}
+		}
 		Dispatch(f.H, m, nil)
 	}
+}
+
+// loneAudio handles a recording with no transcript. It waits a little so a
+// transcript written just after the audio is still paired with it.
+func (f *Folder) loneAudio(p string, e os.DirEntry) {
+	if _, err := os.Stat(strings.TrimSuffix(p, ".vm.wav") + ".vm.txt"); err == nil {
+		return // handled with its transcript
+	}
+	info, err := e.Info()
+	if err != nil || time.Since(info.ModTime()) < 10*time.Second {
+		return
+	}
+	r, ok := AnalyzeFile(p)
+	if !ok {
+		return
+	}
+	if err := os.Rename(p, filepath.Join(f.Dir, "processed", e.Name())); err != nil {
+		return
+	}
+	name := strings.TrimSuffix(e.Name(), ".vm.wav")
+	Dispatch(f.H, extract.Message{ID: "file_" + name + "_" + fmt.Sprint(time.Now().UnixNano()%1e6), Channel: "voicemail",
+		Body: "(voicemail with no transcript)", Voice: r}, nil)
+}
+
+// AnalyzeFile reads and analyses a WAV recording. ok is false only when the
+// file is missing; an unreadable file still yields an inconclusive report.
+func AnalyzeFile(p string) (*voice.Report, bool) {
+	fh, err := os.Open(filepath.Clean(p))
+	if err != nil {
+		return nil, false
+	}
+	defer fh.Close()
+	b, err := io.ReadAll(io.LimitReader(fh, voice.MaxBytes))
+	if err != nil {
+		return voice.Failed(err), true
+	}
+	return voice.AnalyzeBytes(b, false), true
 }
 
 // ParseFile reads *.vm.txt (voicemail: "From:" header, blank line, transcript)

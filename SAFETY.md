@@ -56,6 +56,6 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 - The signing key sits on the same host as the log. An attacker holding it can re-sign both files; set `KG_WITNESS_GIT_DIR` and/or `KG_WITNESS_TSA_URL` so the head is copied off the machine automatically (off by default).
 - `quarantine_message` marks the message only in Kinguard's database; the real mailbox is unchanged.
 - With `KG_VIEW_TOKEN` empty, read endpoints are open to anything that can reach the port. Keep the API on `127.0.0.1`.
-- Voicemail is handled as transcripts. No voice-clone detection from audio.
+- Voice-clone checks (`internal/voice`) use hand-set thresholds calibrated on synthetic fixtures. They only ever lower trust: a likely-cloned voice on a family caller ID is not treated as family, and Cedar forbids a `safe` verdict for it; a clean result never raises trust. High-quality clones can pass, so verification with the real relative stays the deciding step.
 
 The longer list, each with the code that shows it, is under "Honest gaps" in the [threat model](web/content/docs/threat-model.md) and in the README.

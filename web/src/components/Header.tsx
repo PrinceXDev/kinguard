@@ -62,6 +62,7 @@ const Header = ({ state, info, connected, onKill, onResume, onDemo, onUnlock, on
         </Link>
         <nav aria-label="Site" className="hidden gap-4 text-sm text-muted sm:flex">
           <Link href="/" className="hover:text-[var(--text)]">Home</Link>
+          <Link href="/dashboard/voice" className="hover:text-[var(--text)]">Voice</Link>
           <Link href="/docs" className="hover:text-[var(--text)]">Docs</Link>
         </nav>
         <span
@@ -126,6 +127,7 @@ const Header = ({ state, info, connected, onKill, onResume, onDemo, onUnlock, on
 
       <nav aria-label="Site" className="flex justify-center gap-6 border-t border-white/[0.06] pt-3 text-sm text-muted sm:hidden">
         <Link href="/" className="py-1 hover:text-[var(--text)]">Home</Link>
+        <Link href="/dashboard/voice" className="py-1 hover:text-[var(--text)]">Voice</Link>
         <Link href="/docs" className="py-1 hover:text-[var(--text)]">Docs</Link>
       </nav>
     </header>
