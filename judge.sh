@@ -138,6 +138,7 @@ Read next:
 Watch it live:
   go run ./cmd/kinguardd            then, in another shell:
   cd web && npm ci && npm run dev   http://localhost:3000/dashboard
+                                    http://localhost:3000/dashboard/voice  (voice clones)
 EOF
 
 [ "$FAIL" -eq 0 ] || exit 1

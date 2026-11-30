@@ -73,7 +73,7 @@ The brief wants **one unattended run, trigger to result, no human touching the k
 |---|---|---|
 | 0:00-0:20 | Project page http://localhost:3000, then terminal 1 log | "Scams are prompt injection aimed at humans. Kinguard sits between a parent and scam emails, voicemails and texts, and runs on its own. It even listens for cloned voices. Claude Opus plans, a Haiku reader with no tools reads." |
 | 0:20-0:25 | Dashboard, click **Run demo** once | "That is the only click. The trigger." |
-| 0:25-1:15 | Hands off. Messages arrive; point at **Message X-ray**, **Data-flow river** (every tool call through the Cedar gate, one **DENIED**), **Verdict & evidence**, **What Meera sees** | "Hidden instructions highlighted. A number from the scam can never become an alert recipient. Calm note for the parent." Point out the third message, a voicemail from **Ravi's real number**, with its **🎙 voice: likely synthetic** badge: "Hold that thought." |
+| 0:25-1:15 | Hands off. Messages arrive; point at **Message X-ray**, **Data-flow river** (every tool call through the Cedar gate; start the agent with `KG_GULLIBLE=true` to show a **DENIED**, normal mode denies none), **Verdict & evidence**, **What Meera sees** | "Hidden instructions highlighted. A number from the scam can never become an alert recipient. Calm note for the parent." Point out the third message, a voicemail from **Ravi's real number**, with its **🎙 voice: likely synthetic** badge: "Hold that thought." |
 
 ### Act 2 · It hears voice clones (1:15-2:55)
 
