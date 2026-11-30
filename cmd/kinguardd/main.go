@@ -91,7 +91,7 @@ func main() {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: (&server.Server{Cfg: cfg, Agent: a.Agent, Bus: a.Bus, RC: a.RC, Store: a.Store, Family: a.Family,
-			PubKey: a.PubKey, Planner: a.Planner, Extractor: a.Extractor, Health: a.Health}).Router(),
+			PubKey: a.PubKey, Planner: a.Planner, Extractor: a.Extractor, Health: a.Health, Witness: a.Witness}).Router(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second, // slow request bodies; no WriteTimeout because the event stream is long-lived
 		MaxHeaderBytes:    64 << 10,

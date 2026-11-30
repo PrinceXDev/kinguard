@@ -73,6 +73,12 @@ type Config struct {
 	// reaches either size. 0 turns that limit off.
 	AuditMaxLines int
 	AuditMaxMB    int
+	// Witness: copy the audit head off the machine every WitnessEvery
+	// anchors, to a git clone and/or an RFC 3161 timestamp authority.
+	WitnessGitDir  string
+	WitnessGitPush bool
+	WitnessTSAURL  string
+	WitnessEvery   int
 
 	// Partner APIs. Keenable works without a key through its public endpoint,
 	// which is what lets a judge run the real web check with no signup.
@@ -177,6 +183,10 @@ func Load() (*Config, error) {
 		ChaosExtractFailEvery: envInt("KG_CHAOS_EXTRACT_FAIL_EVERY", 0),
 		AuditMaxLines:         envInt("KG_AUDIT_MAX_LINES", 100000),
 		AuditMaxMB:            envInt("KG_AUDIT_MAX_MB", 64),
+		WitnessGitDir:         os.Getenv("KG_WITNESS_GIT_DIR"),
+		WitnessGitPush:        os.Getenv("KG_WITNESS_GIT_PUSH") != "false",
+		WitnessTSAURL:         os.Getenv("KG_WITNESS_TSA_URL"),
+		WitnessEvery:          envInt("KG_WITNESS_EVERY", 1),
 
 		KeenableKey: os.Getenv("KEENABLE_API_KEY"),
 		AktaKey:     os.Getenv("AKTA_API_KEY"),

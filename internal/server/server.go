@@ -38,6 +38,7 @@ import (
 	"github.com/kinguard/kinguard/internal/policy"
 	"github.com/kinguard/kinguard/internal/runctl"
 	"github.com/kinguard/kinguard/internal/store"
+	"github.com/kinguard/kinguard/internal/witness"
 )
 
 type Server struct {
@@ -52,6 +53,7 @@ type Server struct {
 	Extractor string
 	Health    *health.Supervisor
 	Passkeys  *passkey.Manager
+	Witness   *witness.Witness // nil when no off-machine copy is configured
 
 	verifyMu    sync.Mutex
 	verifyCache verifyResult
@@ -407,7 +409,12 @@ func (s *Server) verify(w http.ResponseWriter, _ *http.Request) {
 // the agent cannot write -- a chat message, a commit, a README -- makes the
 // log impossible to shorten without contradicting something outside it.
 func (s *Server) auditHead(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.Bus.Head())
+	head := s.Bus.Head()
+	out := map[string]any{"seq": head.Seq, "hash": head.Hash, "ts": head.TS}
+	if s.Witness != nil {
+		out["witness"] = s.Witness.Status() // last off-machine copy, per destination
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // kill is open to every signed-in person and to the shared token, even after

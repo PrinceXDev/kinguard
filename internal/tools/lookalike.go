@@ -16,10 +16,10 @@ var ownLabels = map[string]string{"e-zpassny": "ezpass", "e-zpass": "ezpass"}
 // characters, it:
 //   - spells a brand with swapped characters (paypa1, pаypal in Cyrillic),
 //   - has a brand as a whole hyphen-separated word (chase-verify),
-//   - starts or ends with a brand of 5+ letters (paypalsecure, mychase),
+//   - starts or ends with a brand of 6+ letters (paypalsecure, myamazon),
 //   - is one or two typos from a brand of 6+ letters (amazom, wellsfarg0).
 //
-// Brands of 3-4 letters (irs, ssa, usps) only match as whole words, so
+// Shorter brands (irs, usps, chase) only match as whole words, so
 // "firstnational" no longer flags irs.
 func lookalike(host string) string {
 	label := mainLabel(host)
@@ -38,7 +38,7 @@ func lookalike(host string) string {
 			return b // only reachable through swapped characters or hyphens
 		case containsWord(words, b):
 			return b
-		case len(b) >= 5 && (strings.HasPrefix(flat, b) || strings.HasSuffix(flat, b)):
+		case len(b) >= 6 && (strings.HasPrefix(flat, b) || strings.HasSuffix(flat, b)):
 			return b
 		case len(b) >= 6 && nearBrand(flat, words, b):
 			return b

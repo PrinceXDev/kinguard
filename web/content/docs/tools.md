@@ -63,6 +63,17 @@ Returns `{"domain", "lookalike_of", "age_days", "young", "lookup"}`. `lookup` is
 
 The brand list used for `lookalike_of` is: paypal, chase, bankofamerica, wellsfargo, microsoft, apple, amazon, netflix, medicare, irs, ssa, fedex, usps, ezpass, firstnational.
 
+Matching (`internal/tools/lookalike.go`) first decodes punycode and turns look-alike characters into the Latin letters they imitate (digits such as `0`→o and `1`→l, Cyrillic and Greek homoglyphs, `rn`→m, `vv`→w). It then flags the name if it:
+
+| Rule | Example |
+|---|---|
+| spells a brand only after that clean-up | `paypa1.com`, `pаypal.com` (Cyrillic а) |
+| has a brand as a whole hyphen-separated word | `chase-verify.com`, `irs-refund.com` |
+| starts or ends with a brand of 6+ letters | `paypalsecure.info`, `myamazon.shop` |
+| is one typo from a brand of 6–9 letters, or two from a longer one (whole name or hyphen word) | `amazom.com`, `welsfargo-alerts.com` |
+
+Short brands (irs, ssa, usps, chase, apple, fedex) only match as whole words, so `firstnational` no longer flags irs and `chasers.com` is left alone. The brand's own name (`paypal.com`, `irs.gov`, `e-zpassny.com`) is never flagged.
+
 ### `find_official_contact`
 
 Looks up the claimed organisation in `config/official_contacts.json` (name or alias, whole-word match either way, so "IRS" does not match "First National"). If found, it returns the official phones and domains, and, if given, whether the message's phone or domain matches them. A matching phone raises that handle to `verified` (see [Data origin](/docs/data-origin)).

@@ -45,6 +45,9 @@ type Log struct {
 	size        int64
 	lastArchive string
 	retryRotate time.Time
+
+	onAnchor func(Anchor, bool) // see SetAnchorHook
+	closing  bool
 }
 
 const genesis = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -153,6 +156,7 @@ func (l *Log) appendLocked(runID, typ string, raw json.RawMessage, ts time.Time)
 func (l *Log) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.closing = true
 	if err := l.writeAnchor(); err != nil {
 		slog.Warn("could not write closing audit anchor", "err", err)
 	}
