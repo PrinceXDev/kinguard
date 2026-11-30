@@ -71,6 +71,16 @@ func (a *Agent) Memory() ([]MemoryItem, error) {
 			continue
 		}
 		key := k{r.Kind, r.Value}
+		// Near-identical stories read the same to the guardian: show them as
+		// one sign, keyed by the newest (rows come newest first).
+		if r.Kind == "story" {
+			for other := range idx {
+				if other.kind == "story" && memory.Same("story", other.value, r.Value) {
+					key = other
+					break
+				}
+			}
+		}
 		it := idx[key]
 		if it == nil {
 			it = &MemoryItem{Kind: r.Kind, Value: r.Value, Display: r.Display}
@@ -105,10 +115,40 @@ func (a *Agent) Forget(kind, value, by string) error {
 	if err != nil {
 		return err
 	}
+	if kind == "story" {
+		// Memory() groups similar stories under one value; forget them all, or
+		// a near-twin would keep matching after the guardian said "not a scam".
+		n2, err := a.forgetSimilarStories(value)
+		if err != nil {
+			return err
+		}
+		n += n2
+	}
 	if n == 0 {
 		return fmt.Errorf("nothing remembered for %s %q", kind, value)
 	}
 	a.bus.Emit("", "memory.forgotten", map[string]any{"kind": kind, "value": value, "by": by})
 	a.campaignChanged("", "forgotten")
 	return nil
+}
+
+func (a *Agent) forgetSimilarStories(value string) (int64, error) {
+	rows, err := a.st.IndicatorRows([]string{"scam", "suspicious", "safe"}, "", memoryWindow)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	done := map[string]bool{value: true}
+	for _, r := range rows {
+		if r.Kind != "story" || done[r.Value] || !memory.Same("story", value, r.Value) {
+			continue
+		}
+		done[r.Value] = true
+		n, err := a.st.ForgetIndicator("story", r.Value)
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
 }

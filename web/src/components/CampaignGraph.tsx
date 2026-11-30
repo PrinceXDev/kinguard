@@ -6,7 +6,9 @@ import { apiGet, kindName, useToken, verdictColor, type Campaign, type CampaignG
 
 const W = 620;
 const H = 270;
-const glyph: Record<string, string> = { phone: "☎", link_host: "⌘", sender: "@", sender_domain: "@", template: "≈" };
+const glyph: Record<string, string> = { phone: "☎", link_host: "⌘", sender: "@", sender_domain: "@", template: "≈", story: "❝" };
+// Wording and story links are inferred, not shared infrastructure: drawn blue and dashed.
+const fuzzy = (k: string) => k === "template" || k === "story";
 const chan: Record<string, string> = { email: "EM", sms: "SMS", voicemail: "VM" };
 
 const short = (s: string, n: number) => {
@@ -56,8 +58,11 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
   useEffect(() => {
     if (!svgRef.current || !current) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const edges = svgRef.current.querySelectorAll<SVGLineElement>("[data-edge]");
-    if (edges.length) animate(svg.createDrawable(edges), { draw: ["0 0", "0 1"], duration: 700, delay: stagger(40), ease: "outQuad" });
+    // Draw-in rewrites stroke-dasharray, which would turn dashed (inferred) links solid: fade those in instead.
+    const solid = svgRef.current.querySelectorAll<SVGLineElement>("[data-edge]:not([stroke-dasharray])");
+    const dashed = svgRef.current.querySelectorAll<SVGLineElement>("[data-edge][stroke-dasharray]");
+    if (solid.length) animate(svg.createDrawable(solid), { draw: ["0 0", "0 1"], duration: 700, delay: stagger(40), ease: "outQuad" });
+    if (dashed.length) animate(dashed, { opacity: [0, 1], duration: 700, delay: stagger(40), ease: "outQuad" });
     animate(svgRef.current.querySelectorAll("[data-node]"), { scale: [0, 1], opacity: [0, 1], delay: stagger(50, { start: 150 }), duration: 500, ease: "outBack(1.6)" });
   }, [current?.id, current?.runs.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -72,7 +77,7 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
 
       {!current || !pos ? (
         <p className="mt-3 text-sm text-muted">
-          When two scams share a phone number, website, sender or the same wording, they are drawn here as one campaign.
+          When two scams share a phone number, website, sender, the same wording or the same story, they are drawn here as one campaign.
         </p>
       ) : (
         <>
@@ -100,18 +105,18 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
               s.runs.map((rid) => {
                 const r = pos.runs.find((x) => x.run_id === rid);
                 return r ? (
-                  <line key={s.kind + s.display + rid} data-edge x1={r.x} y1={r.y} x2={s.x} y2={s.y} stroke={s.kind === "template" ? "var(--blue)" : "var(--amber)"} strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray={s.kind === "template" ? "4 4" : undefined} />
+                  <line key={s.kind + s.display + s.runs[0] + rid} data-edge x1={r.x} y1={r.y} x2={s.x} y2={s.y} stroke={fuzzy(s.kind) ? "var(--blue)" : "var(--amber)"} strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray={s.kind === "template" ? "4 4" : s.kind === "story" ? "1 4" : undefined} />
                 ) : null;
               }),
             )}
             {pos.ind.map((s) => (
-              <g key={s.kind + s.display} data-node style={{ transformOrigin: `${s.x}px ${s.y}px`, transformBox: "view-box" }}>
-                <rect x={s.x - 92} y={s.y - 15} width={184} height={30} rx={8} fill="var(--panel-2)" stroke={s.kind === "template" ? "var(--blue)" : "var(--amber)"} />
+              <g key={s.kind + s.display + s.runs[0]} data-node style={{ transformOrigin: `${s.x}px ${s.y}px`, transformBox: "view-box" }}>
+                <rect x={s.x - 92} y={s.y - 15} width={184} height={30} rx={8} fill="var(--panel-2)" stroke={fuzzy(s.kind) ? "var(--blue)" : "var(--amber)"} />
                 <text x={s.x - 80} y={s.y + 5} fontSize={14} fill="var(--text)">{glyph[s.kind] ?? "•"}</text>
                 <text x={s.x - 62} y={s.y + 4} fontSize={11} fontFamily="var(--font-mono)" fill="var(--text)">
-                  {short(s.kind === "template" ? "same wording" : s.display, 22)}
+                  {short(s.kind === "template" ? "same wording" : s.kind === "story" ? s.display.replace(/^same story: pretends to be /, "").replace(/, wants .*$/, "") : s.display, 22)}
                 </text>
-                <title>{`Same ${kindName[s.kind] ?? s.kind} in ${s.runs.length} messages`}</title>
+                <title>{s.kind === "story" ? `${s.display} (${s.runs.length} messages)` : `Same ${kindName[s.kind] ?? s.kind} in ${s.runs.length} messages`}</title>
               </g>
             ))}
             {pos.runs.map((r) => (
@@ -137,6 +142,7 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10.5px] text-muted">
             <span><span style={{ color: "var(--amber)" }}>━</span> same number, site or sender</span>
             <span><span style={{ color: "var(--blue)" }}>┅</span> same wording</span>
+            <span><span style={{ color: "var(--blue)" }}>┈</span> same story (who they pretend to be, what they want)</span>
             <span>click a message to open it</span>
           </div>
         </>

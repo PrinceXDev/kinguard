@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math/bits"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kinguard/kinguard/internal/store"
 )
@@ -44,7 +46,8 @@ type Graph struct {
 
 // Build groups scam and suspicious runs that share a linking indicator
 // (union-find). Wording links use the fingerprint distance, so a script
-// reused with a new phone number still joins its campaign.
+// reused with a new phone number still joins its campaign; story links join
+// messages that mean the same thing even when nothing they say is shared.
 func Build(rows []store.IndicatorRow) Graph {
 	byRun := map[string][]store.IndicatorRow{}
 	var runIDs []string
@@ -75,15 +78,15 @@ func Build(rows []store.IndicatorRow) Graph {
 		}
 	}
 
-	// Exact links via an index; wording links pairwise (few runs per household).
+	// Exact links via an index; wording and story links pairwise (few runs per household).
 	holders := map[ikey][]string{}
-	var temps []store.IndicatorRow
+	var fuzzy []store.IndicatorRow
 	for _, id := range runIDs {
 		find(id)
 		for _, r := range byRun[id] {
 			switch {
-			case r.Kind == "template":
-				temps = append(temps, r)
+			case r.Kind == "template" || r.Kind == "story":
+				fuzzy = append(fuzzy, r)
 			case Linking[r.Kind]:
 				holders[ikey{r.Kind, r.Value}] = append(holders[ikey{r.Kind, r.Value}], id)
 			}
@@ -94,17 +97,10 @@ func Build(rows []store.IndicatorRow) Graph {
 			union(ids[0], id)
 		}
 	}
-	tempLinks := map[string]map[string]bool{} // template group -> runs
-	for i := range temps {
-		for j := i + 1; j < len(temps); j++ {
-			if temps[i].RunID != temps[j].RunID && Distance(temps[i].Value, temps[j].Value) <= TemplateBits {
-				union(temps[i].RunID, temps[j].RunID)
-				g := temps[i].Value
-				if tempLinks[g] == nil {
-					tempLinks[g] = map[string]bool{}
-				}
-				tempLinks[g][temps[i].RunID], tempLinks[g][temps[j].RunID] = true, true
-			}
+	fuzzyGroups := append(wordingGroups(fuzzy), storyGroups(fuzzy)...)
+	for _, fg := range fuzzyGroups {
+		for _, id := range fg.runs[1:] {
+			union(fg.runs[0], id)
 		}
 	}
 
@@ -118,13 +114,13 @@ func Build(rows []store.IndicatorRow) Graph {
 			g.Singles++
 			continue
 		}
-		g.Campaigns = append(g.Campaigns, campaign(ids, byRun, holders, tempLinks))
+		g.Campaigns = append(g.Campaigns, campaign(ids, byRun, holders, fuzzyGroups))
 	}
 	sort.Slice(g.Campaigns, func(i, j int) bool { return g.Campaigns[i].LastSeen > g.Campaigns[j].LastSeen })
 	return g
 }
 
-func campaign(ids []string, byRun map[string][]store.IndicatorRow, holders map[ikey][]string, temps map[string]map[string]bool) Campaign {
+func campaign(ids []string, byRun map[string][]store.IndicatorRow, holders map[ikey][]string, fuzzy []fuzzyGroup) Campaign {
 	in := map[string]bool{}
 	for _, id := range ids {
 		in[id] = true
@@ -173,17 +169,17 @@ func campaign(ids []string, byRun map[string][]store.IndicatorRow, holders map[i
 			c.Shared = append(c.Shared, Shared{Kind: k.kind, Display: disp, Runs: mine})
 		}
 	}
-	for _, set := range temps {
-		var mine []string
-		for id := range set {
-			if in[id] {
-				mine = append(mine, id)
-			}
+	// Each wording or story group is its own shared node: two different
+	// scripts (or stories) joined by a phone number stay two nodes.
+	for _, fg := range fuzzy {
+		if !in[fg.runs[0]] {
+			continue
 		}
-		if len(mine) >= 2 {
-			sort.Strings(mine)
-			c.Shared = append(c.Shared, Shared{Kind: "template", Display: "same wording", Runs: mine})
+		disp := "same wording"
+		if fg.kind == "story" {
+			disp = "same story: " + fg.display
 		}
+		c.Shared = append(c.Shared, Shared{Kind: fg.kind, Display: disp, Runs: fg.runs})
 	}
 	sort.Slice(c.Shared, func(i, j int) bool {
 		if len(c.Shared[i].Runs) != len(c.Shared[j].Runs) {
@@ -240,3 +236,149 @@ func (g Graph) Find(runID string) (Campaign, bool) {
 }
 
 type ikey struct{ kind, value string }
+
+// fuzzyGroup is a set of runs (sorted, 2+) joined by close wording or the same story.
+type fuzzyGroup struct {
+	kind, display string
+	runs          []string
+}
+
+// wordingGroups links runs whose wording fingerprints are close. Linking is
+// transitive on purpose: a script drifting a little per send stays one group.
+func wordingGroups(rows []store.IndicatorRow) []fuzzyGroup {
+	type fp struct {
+		run string
+		v   uint64
+	}
+	var fps []fp
+	for _, r := range rows {
+		if r.Kind != "template" {
+			continue
+		}
+		var v uint64
+		if _, err := fmt.Sscanf(r.Value, "%x", &v); err == nil {
+			fps = append(fps, fp{r.RunID, v})
+		}
+	}
+	parent := make([]int, len(fps))
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(x int) int {
+		if parent[x] != x {
+			parent[x] = find(parent[x])
+		}
+		return parent[x]
+	}
+	for i := range fps {
+		for j := i + 1; j < len(fps); j++ {
+			if fps[i].run != fps[j].run && bits.OnesCount64(fps[i].v^fps[j].v) <= TemplateBits {
+				parent[find(j)] = find(i)
+			}
+		}
+	}
+	comp := map[int]map[string]bool{}
+	for i, f := range fps {
+		r := find(i)
+		if comp[r] == nil {
+			comp[r] = map[string]bool{}
+		}
+		comp[r][f.run] = true
+	}
+	var out []fuzzyGroup
+	for _, set := range comp {
+		if len(set) >= 2 {
+			out = append(out, fuzzyGroup{kind: "template", runs: sortedKeys(set)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].runs[0] < out[j].runs[0] })
+	return out
+}
+
+// storyGroups clusters story rows so that every member matches every other
+// (complete linkage), oldest first. Chaining is not allowed: otherwise one
+// vague message could bridge two crews, or a run of messages could stretch
+// a group far past StoryWindow.
+func storyGroups(rows []store.IndicatorRow) []fuzzyGroup {
+	type st struct {
+		run, display, who string
+		feats             map[string]bool
+		pay               bool
+		at                time.Time
+	}
+	var all []st
+	for _, r := range rows {
+		if r.Kind != "story" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, r.At)
+		if err != nil {
+			continue // unparsable times never link
+		}
+		s := st{run: r.RunID, display: r.Display, feats: map[string]bool{}, at: t}
+		for _, f := range strings.Split(r.Value, "|") {
+			s.feats[f] = true
+			if strings.HasPrefix(f, "as:") {
+				s.who = f
+			}
+			s.pay = s.pay || strings.HasPrefix(f, "pay:")
+		}
+		if s.who != "" {
+			all = append(all, s)
+		}
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if !all[i].at.Equal(all[j].at) {
+			return all[i].at.Before(all[j].at)
+		}
+		return all[i].run < all[j].run
+	})
+	match := func(a, b st) bool {
+		if a.run == b.run || a.who != b.who {
+			return false
+		}
+		if d := a.at.Sub(b.at); d > StoryWindow || d < -StoryWindow {
+			return false
+		}
+		return storyFeatsMatch(a.feats, b.feats, a.pay && b.pay)
+	}
+	var clusters [][]st
+	for _, s := range all {
+		placed := false
+		for ci, cl := range clusters {
+			ok := cl[0].who == s.who
+			for k := 0; ok && k < len(cl); k++ {
+				ok = match(cl[k], s)
+			}
+			if ok {
+				clusters[ci] = append(cl, s)
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			clusters = append(clusters, []st{s})
+		}
+	}
+	var out []fuzzyGroup
+	for _, cl := range clusters {
+		set := map[string]bool{}
+		for _, s := range cl {
+			set[s.run] = true
+		}
+		if len(set) >= 2 {
+			out = append(out, fuzzyGroup{kind: "story", display: cl[0].display, runs: sortedKeys(set)})
+		}
+	}
+	return out
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

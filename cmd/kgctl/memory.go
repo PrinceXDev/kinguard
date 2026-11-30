@@ -27,7 +27,13 @@ func printMemory() error {
 		fmt.Println("nothing remembered yet")
 	}
 	for _, m := range out.Memory {
-		fmt.Printf("%-14s %-34s seen in %d scam(s)  last %s   forget: kgctl forget %s %s\n", memory.KindName(m.Kind), m.Display, m.Times, m.LastSeen, m.Kind, m.Value)
+		v := m.Value
+		// Story values hold "|" and spaces: quote so the hint pastes as one argument.
+		// Single quotes work in both bash and PowerShell; story values never contain one.
+		if strings.ContainsAny(v, "| ") {
+			v = "'" + v + "'"
+		}
+		fmt.Printf("%-14s %-34s seen in %d scam(s)  last %s   forget: kgctl forget %s %s\n", memory.KindName(m.Kind), m.Display, m.Times, m.LastSeen, m.Kind, v)
 	}
 	return nil
 }
