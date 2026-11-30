@@ -212,3 +212,23 @@ func BenchmarkBuildFullWindow(b *testing.B) {
 		Build(rows)
 	}
 }
+
+// From the live demo: a brand in the payment instructions ("Apple gift cards")
+// must not replace the claimed relative as the story's identity or the
+// campaign's name.
+func TestRelativeBeatsBrandInStoryAndLabel(t *testing.T) {
+	r := grandkid("gift_card", "urgency", "secrecy", "identity")
+	r.ClaimedSender = extract.Sender{Relationship: "nana", Org: "Apple"}
+	v, d, ok := Story(r)
+	if !ok || !strings.HasPrefix(v, "as:rel:grandchild|") || d != "pretends to be your grandchild, wants gift cards" {
+		t.Fatalf("story %q %q", v, d)
+	}
+	at := "2026-11-20T10:00:00Z"
+	g := Build([]store.IndicatorRow{
+		srow("a", "story", v, d, at), srow("a", "relationship", "grandchild", "grandchild", at),
+		srow("b", "story", v, d, at), srow("b", "relationship", "grandchild", "grandchild", at), srow("b", "org", "apple", "Apple", at),
+	})
+	if len(g.Campaigns) != 1 || g.Campaigns[0].Label != "Pretends to be your grandchild" {
+		t.Fatalf("label %+v", g.Campaigns)
+	}
+}

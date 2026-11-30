@@ -40,15 +40,17 @@ const storyMin = 4
 func Story(ext extract.Result) (value, display string, ok bool) {
 	set := map[string]bool{}
 	who := ""
-	if o := orgKey(ext.ClaimedSender.Org); o != "" {
+	// A claimed relative wins over an org: "your grandson ... buy Apple gift
+	// cards" is a grandchild story, and the brand is only the cash-out.
+	if ext.ClaimedSender.Relationship != "" {
+		r := tools.NormalizeRelationship(ext.ClaimedSender.Relationship)
+		set["as:rel:"+r] = true
+		who = "your " + r
+	} else if o := orgKey(ext.ClaimedSender.Org); o != "" {
 		set["as:org:"+o] = true
 		// The org name is the scammer's own text: scrub numbers and links so a
 		// callback number cannot ride into the guardian's view as "who".
 		who = printable(tools.SafeText(ext.ClaimedSender.Org, 30))
-	} else if ext.ClaimedSender.Relationship != "" {
-		r := tools.NormalizeRelationship(ext.ClaimedSender.Relationship)
-		set["as:rel:"+r] = true
-		who = "your " + r
 	}
 	if who == "" {
 		return "", "", false // a story without a claimed identity is just tactics

@@ -196,9 +196,11 @@ func campaign(ids []string, byRun map[string][]store.IndicatorRow, holders map[i
 	sort.Strings(c.Pays)
 	sort.Strings(c.Channels)
 
+	// Name the campaign after the identity most of its messages claim, so one
+	// brand mentioned in passing ("Apple gift cards") cannot relabel it.
 	who := top(orgs)
-	if who == "" && top(rels) != "" {
-		who = "your " + top(rels)
+	if r := top(rels); r != "" && rels[r] >= orgs[who] {
+		who = "your " + r
 	}
 	if who == "" {
 		who = "someone"
