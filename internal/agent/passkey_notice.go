@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -55,7 +56,12 @@ func (a *Agent) NotifyPasskey(kind, memberKey string) {
 		if m != subject && !m.IsGuardian() {
 			continue
 		}
-		if _, err := a.deliver(m, text, ""); err != nil {
+		// Deliberately outside the kill switch: a person changed a passkey, the
+		// agent did not act, and pulling the switch must not hide a takeover.
+		ctx, cancel := context.WithTimeout(context.Background(), deliverTimeout)
+		_, err := a.notifier.Send(ctx, m, text)
+		cancel()
+		if err != nil {
 			slog.Warn("passkey notice not delivered", "member", m.Key, "err", err)
 			continue
 		}

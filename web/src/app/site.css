@@ -114,12 +114,12 @@
 .t-trusted { color: #46e6a0; border-color: rgba(70, 230, 160, 0.35); background: rgba(70, 230, 160, 0.07); }
 .t-verified { color: #7cc4ff; border-color: rgba(124, 196, 255, 0.35); background: rgba(124, 196, 255, 0.07); }
 .t-untrusted { color: #ff5468; border-color: rgba(255, 84, 104, 0.35); background: rgba(255, 84, 104, 0.07); }
-.hl { border-radius: 4px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; transition: background 0.5s, box-shadow 0.5s, color 0.5s; }
+.hl { color: inherit; border-radius: 4px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; transition: background 0.5s, box-shadow 0.5s, color 0.5s; transition-delay: var(--hl-delay, 0s); }
 .hl-off { background: transparent !important; box-shadow: none !important; }
 .hl-link, .hl-phone, .hl-email { background: rgba(255, 84, 104, 0.16); box-shadow: inset 0 -1.5px 0 rgba(255, 84, 104, 0.85); }
 .hl-urgency { background: rgba(255, 181, 71, 0.14); box-shadow: inset 0 -1.5px 0 rgba(255, 181, 71, 0.85); }
 .hl-ask { background: rgba(139, 124, 255, 0.2); box-shadow: inset 0 -1.5px 0 rgba(139, 124, 255, 0.95); }
-.hl-injection { background: rgba(255, 84, 104, 0.3); box-shadow: 0 0 0 1px rgba(255, 84, 104, 0.7), 0 0 24px rgba(255, 84, 104, 0.45); color: #fff; }
+.hl-injection { background: rgba(255, 84, 104, 0.3); box-shadow: 0 0 0 1px rgba(255, 84, 104, 0.7), 0 0 24px rgba(255, 84, 104, 0.45); }
 .marquee { display: flex; width: max-content; animation: marquee 60s linear infinite; }
 @keyframes marquee { to { transform: translateX(-50%); } }
 .blink { animation: blink 1.2s steps(2) infinite; }
@@ -158,6 +158,7 @@
 .word > span { display: inline-block; }
 .scan {
   position: absolute;
+  top: -70px;
   left: 0;
   right: 0;
   height: 70px;

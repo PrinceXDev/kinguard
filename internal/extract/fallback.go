@@ -36,6 +36,7 @@ func (f *Fallback) Extract(ctx context.Context, m Message) (Result, Usage, error
 		f.Health.Failure("extractor", err)
 	}
 	f.Health.CountFallback()
+	health.MarkBackup(ctx)
 	r, _, err := f.Backup.Extract(ctx, m)
 	return r, Usage{}, err // the fallback spends no tokens
 }

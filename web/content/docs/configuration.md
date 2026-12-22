@@ -42,6 +42,13 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_FAMILY_FILE` | `./config/family.json` | Guardian-authored family and cards. |
 | `KG_DIRECTORY_FILE` | `./config/official_contacts.json` | Vetted official contacts. |
 | `MAILPIT_URL` | `http://127.0.0.1:8025` | Mailpit HTTP API to poll for email. |
+| `KG_IMAP_ADDR` | empty (off) | IMAP server of a real mailbox, `host` or `host:port` (default port 993, TLS always). See [Channels](/docs/channels#a-real-mailbox-imap). |
+| `KG_IMAP_USER` | empty | Mailbox login. Required with `KG_IMAP_ADDR`. |
+| `KG_IMAP_PASSWORD` | empty | An app password. Required with `KG_IMAP_ADDR`. Never logged. |
+| `KG_IMAP_FOLDER` | `INBOX` | Folder to watch. |
+| `KG_IMAP_QUARANTINE` | `Kinguard Quarantine` | Folder scams are moved to. Created when first needed. |
+| `KG_IMAP_POLL` | `15s` | How often to look for new mail. |
+| `KG_IMAP_INSECURE` | `false` | Connect without TLS. Refused for any server that is not on this computer. |
 | `KEENABLE_API_KEY` | empty | Keenable key for `check_official_number`. Empty uses Keenable's public endpoint, which needs no signup. See [Web evidence](/docs/web-evidence). |
 | `KG_APP_NAME` | `Kinguard` | Sent as `X-Keenable-Title` on keyless Keenable calls, which require an app identifier. |
 | `AKTA_API_KEY` | empty | akta.pro key for `check_company`. Empty means that tool reports `not configured` and the run carries on. |
@@ -49,7 +56,7 @@ Kinguard is configured with environment variables and two JSON files. Settings a
 | `KG_ESCALATE_AFTER` | `10m` | How long each person on the approval ladder gets before the next family member is asked. Members' `quiet_hours` in `family.json` are skipped. `0` asks only the first person. |
 | `KG_ALERT_BUDGET` | `6` | Family alerts per member per hour; the rest are held for a digest. `0` = no cap. |
 | `KG_DIGEST_EVERY` | `30m` | How long the oldest held alert waits before that member's digest is sent. |
-| `KG_RECHECK` | `true` | After a restart, re-check messages whose run was cut short, without repeating any action already taken. `false` turns it off. |
+| `KG_RECHECK` | `true` | Read a message again when its run was cut short by a restart or a kill, or when the backup rules called it `safe` during a model outage. No action is repeated. `false` turns it off. |
 | `KG_HEARTBEAT` | `1m` | Interval between `daemon.heartbeat` events in the audit log. `0` turns the heartbeat off. |
 | `KG_AUDIT_MAX_LINES` | `100000` | Start a new audit file when the live `audit.jsonl` reaches this many lines. The old file is renamed `audit.<last seq>.jsonl`, the new one opens with a signed `log.rotated` entry naming the old file's last hash, and `kgctl verify-audit` follows the chain across files. Old files are never deleted by Kinguard. `0` turns this limit off. |
 | `KG_AUDIT_MAX_MB` | `64` | Same, by file size. Whichever limit is reached first rotates. `0` turns this limit off. |

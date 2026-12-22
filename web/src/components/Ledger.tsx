@@ -4,7 +4,7 @@ import { useState } from "react";
 import { actorLabel, guardianPost, useAuth, type AgentInfo, type LedgerEntry } from "@/lib/kinguard";
 import { unfreezeCard } from "@/lib/passkey";
 
-const statusColor: Record<string, string> = { active: "var(--amber)", undone: "var(--muted)", expired: "var(--muted)", committed: "var(--green)" };
+const statusColor: Record<string, string> = { active: "text-amber", undone: "text-muted", expired: "text-muted", committed: "text-green" };
 
 const until = (iso: string) => {
   if (!iso) return "until undone";
@@ -55,7 +55,7 @@ const Ledger = ({ entries, onNeedToken, family }: { entries: LedgerEntry[]; onNe
                     Undo
                   </button>
                 ) : (
-                  <span className="font-mono text-[10.5px] uppercase" style={{ color: statusColor[e.status] }}>
+                  <span className={`font-mono text-[10.5px] uppercase ${statusColor[e.status] ?? ""}`}>
                     {e.status}
                   </span>
                 )}

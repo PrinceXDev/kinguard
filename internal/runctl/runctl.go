@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var ErrKilled = errors.New("kill switch engaged")
@@ -43,6 +44,19 @@ func (c *Controller) StartRun() (context.Context, func(), error) {
 	ctx, cancel := context.WithCancel(c.root)
 	c.inflight.Add(1)
 	return ctx, func() { cancel(); c.inflight.Add(-1) }, nil
+}
+
+// Bind returns a context for work the agent does outside a run (approval
+// requests, digests, follow-ups), or ErrKilled if the switch is on. It hangs
+// off the same root as runs, so one kill aborts all of it.
+func (c *Controller) Bind(timeout time.Duration) (context.Context, context.CancelFunc, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.killed.Load() {
+		return nil, nil, ErrKilled
+	}
+	ctx, cancel := context.WithTimeout(c.root, timeout)
+	return ctx, cancel, nil
 }
 
 // Kill cancels every run and blocks new ones. It returns how many runs were

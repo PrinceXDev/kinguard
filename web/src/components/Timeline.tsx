@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { apiGet, type KgEvent } from "@/lib/kinguard";
 
-const color = (t: string) =>
-  t.startsWith("kill") ? "var(--red)" : t === "policy.decision" ? "var(--accent)" : t.startsWith("tool") ? "var(--blue)" : t === "verdict" ? "var(--green)" : t.startsWith("action") || t.startsWith("approval") ? "var(--amber)" : "var(--muted)";
+const tone = (t: string) =>
+  t.startsWith("kill") ? "text-red" : t === "policy.decision" ? "text-accent" : t.startsWith("tool") ? "text-blue" : t === "verdict" ? "text-green" : t.startsWith("action") || t.startsWith("approval") ? "text-amber" : "text-muted";
 
 const summary = (e: KgEvent): string => {
   const d = e.data ?? {};
@@ -52,7 +52,7 @@ const Timeline = ({ log, runId, onReplay }: { log: KgEvent[]; runId?: string; on
         <span className="label">Audit trail · hash-chained, ed25519-signed</span>
         <div className="flex items-center gap-2">
           {audit && (
-            <span className="font-mono text-[11px]" style={{ color: audit.ok ? "var(--green)" : "var(--red)" }}>
+            <span className={`font-mono text-[11px] ${audit.ok ? "text-green" : "text-red"}`}>
               {audit.ok ? `✓ ${audit.valid_lines} lines verified` : `✕ ${audit.error}`}
             </span>
           )}
@@ -68,7 +68,7 @@ const Timeline = ({ log, runId, onReplay }: { log: KgEvent[]; runId?: string; on
         {log.map((e, i) => (
           <div key={`${e.seq}-${i}`} className="flex gap-3 whitespace-nowrap">
             <span className="text-muted">#{e.seq}</span>
-            <span className="w-32 shrink-0" style={{ color: color(e.type) }}>
+            <span className={`w-32 shrink-0 ${tone(e.type)}`}>
               {e.type}
             </span>
             <span className="truncate text-[var(--text)]/80">{summary(e)}</span>

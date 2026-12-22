@@ -38,6 +38,8 @@ var migrations = []migration{
 		return ensureColumn(tx, "alert_digest", "org", "TEXT NOT NULL DEFAULT ''")
 	}},
 	{6, "voice_checks", func(tx *sql.Tx) error { _, err := tx.Exec(voiceSchema); return err }},
+	{7, "mailbox", func(tx *sql.Tx) error { _, err := tx.Exec(mailboxSchema); return err }},
+	{8, "backup_runs", func(tx *sql.Tx) error { _, err := tx.Exec(backupSchema); return err }},
 }
 
 // SchemaVersion is the newest step this build knows.

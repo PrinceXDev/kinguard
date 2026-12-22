@@ -1,6 +1,7 @@
 "use client";
 
 import { engine } from "animejs";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import CampaignGraph from "@/components/CampaignGraph";
 import EvidenceBoard from "@/components/EvidenceBoard";
@@ -110,6 +111,10 @@ const Home = () => {
 
   const pending = Object.values(state.pending);
 
+  // The newest mailbox event wins over the state read when the page opened.
+  const mailEvent = state.log.findLast((e) => e.type === "mailbox.down" || e.type === "mailbox.connected");
+  const mailDown = mailEvent ? mailEvent.type === "mailbox.down" : !!info?.mailbox && !info.mailbox.connected && !!info.mailbox.error;
+
   return (
     <main className="mx-auto flex max-w-[1600px] flex-col gap-4 p-4 lg:p-6">
       {state.killed && <div className="kill-vignette" />}
@@ -124,6 +129,24 @@ const Home = () => {
           <button onClick={() => setAskToken("any")} className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white">
             Unlock
           </button>
+        </div>
+      )}
+
+      {mailDown && (
+        <div role="alert" className="panel border-red-500/50 px-5 py-3 text-sm">
+          <span className="font-semibold text-red-400">Mailbox not reachable.</span> <span className="text-muted">New email is not being checked. Kinguard keeps retrying; see the daemon log for the reason.</span>
+        </div>
+      )}
+      {info?.audit_copy === false && (
+        <div role="note" className="panel border-amber-400/40 px-5 py-3 text-sm">
+          <span className="font-semibold text-amber-300">The audit log exists only on this computer.</span>{" "}
+          <span className="text-muted">
+            Someone who takes over this machine could rewrite it.{" "}
+            <Link href="/docs/audit-log#copying-the-head-off-the-machine" className="underline hover:text-(--text)">
+              Keep a copy elsewhere
+            </Link>
+            .
+          </span>
         </div>
       )}
 

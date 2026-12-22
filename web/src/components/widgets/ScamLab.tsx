@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onKill } from "@/lib/killbus";
 import { PRESETS, simulate, type Channel, type SimInput, type SimResult, type Span } from "@/lib/sim";
 
-const LABEL_COLOR = { safe: "#46e6a0", suspicious: "#ffb547", scam: "#ff5468" } as const;
+const LABEL_COLOR = { safe: "text-[#46e6a0]", suspicious: "text-[#ffb547]", scam: "text-[#ff5468]" } as const;
 const KIND_NAME: Record<string, string> = {
   link: "link",
   phone: "phone number",
@@ -24,7 +24,7 @@ const Highlighted = ({ text, spans }: { text: string; spans: Span[] }) => {
     if (s.start < at) continue;
     if (s.start > at) parts.push(text.slice(at, s.start));
     parts.push(
-      <mark key={k++} className={`hl hl-${s.kind} hl-off`} title={s.label ? `${KIND_NAME[s.kind]} · ${s.label}` : KIND_NAME[s.kind]} style={{ color: "inherit" }}>
+      <mark key={k++} className={`hl hl-${s.kind} hl-off`} title={s.label ? `${KIND_NAME[s.kind]} · ${s.label}` : KIND_NAME[s.kind]}>
         {text.slice(s.start, s.end)}
       </mark>,
     );
@@ -111,7 +111,7 @@ const ScamLab = ({ compact = false }: { compact?: boolean }) => {
   const planner = useMemo(() => result?.handles.filter((h) => !h.name.startsWith("$family.son")) ?? [], [result]);
 
   return (
-    <div ref={root} className="relative text-[14px]" style={{ color: "#e8eaf2" }}>
+    <div ref={root} className="relative text-[14px] text-[#e8eaf2]">
       {/* Controls */}
       <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] p-3 sm:p-4">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Example messages">
@@ -195,7 +195,7 @@ const ScamLab = ({ compact = false }: { compact?: boolean }) => {
             </div>
           ) : (
             <div className="relative overflow-hidden rounded-xl border border-white/[0.08] bg-black/30 p-4">
-              <div className="lab-scan scan opacity-0" style={{ top: -70 }} />
+              <div className="lab-scan scan opacity-0" />
               <div className="mb-2 flex items-center gap-2 font-mono text-[11px] text-[#737891]">
                 <span className="chip t-untrusted">{input.channel}</span>
                 <span className="truncate">{input.from}</span>
@@ -220,7 +220,7 @@ const ScamLab = ({ compact = false }: { compact?: boolean }) => {
           <p className="mb-3 mt-1 text-[12.5px] text-[#737891]">Handles, never the raw text. Every value carries where it came from.</p>
           <ul className="space-y-1.5" key={runId}>
             {planner.map((h) => (
-              <li key={h.name} className="lab-handle flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5" style={{ opacity: result ? undefined : 1 }}>
+              <li key={h.name} className="lab-handle flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5">
                 <code className="truncate font-mono text-[12px] text-[#d7d9e6]">{h.name}</code>
                 <span className="flex shrink-0 items-center gap-1.5">
                   <span className="hidden font-mono text-[10.5px] text-[#737891] sm:inline">{h.trust === "untrusted" ? `${h.value.length} chars` : h.source}</span>
@@ -287,7 +287,7 @@ const ScamLab = ({ compact = false }: { compact?: boolean }) => {
       {result && (
         <div key={runId} className="lab-verdict grid gap-4 border-t border-white/[0.08] bg-[#0a0b12] p-4 sm:grid-cols-[auto_1fr_1.1fr] sm:items-center sm:p-5">
           <div className="flex items-center gap-4">
-            <span className="stamp text-[15px]" style={{ color: LABEL_COLOR[result.label] }}>
+            <span className={`stamp text-[15px] ${LABEL_COLOR[result.label]}`}>
               {result.label.toUpperCase()}
             </span>
             <div>
@@ -298,7 +298,7 @@ const ScamLab = ({ compact = false }: { compact?: boolean }) => {
           <ul className="space-y-1 text-[13px] text-[#b9bdd0]">
             {result.evidence.slice(0, 4).map((e) => (
               <li key={e} className="lab-ev flex gap-2">
-                <span style={{ color: LABEL_COLOR[result.label] }}>●</span>
+                <span className={LABEL_COLOR[result.label]}>●</span>
                 {e}
               </li>
             ))}

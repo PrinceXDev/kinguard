@@ -2,6 +2,7 @@
 
 import { animate, stagger, svg } from "animejs";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { cssVars } from "@/lib/cssVars";
 import { apiGet, kindName, useToken, verdictColor, type Campaign, type CampaignGraph as Graph } from "@/lib/kinguard";
 
 const W = 620;
@@ -110,7 +111,7 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
               }),
             )}
             {pos.ind.map((s) => (
-              <g key={s.kind + s.display + s.runs[0]} data-node style={{ transformOrigin: `${s.x}px ${s.y}px`, transformBox: "view-box" }}>
+              <g key={s.kind + s.display + s.runs[0]} data-node ref={cssVars({ "--o": `${s.x}px ${s.y}px` })} className="origin-(--o) [transform-box:view-box]">
                 <rect x={s.x - 92} y={s.y - 15} width={184} height={30} rx={8} fill="var(--panel-2)" stroke={fuzzy(s.kind) ? "var(--blue)" : "var(--amber)"} />
                 <text x={s.x - 80} y={s.y + 5} fontSize={14} fill="var(--text)">{glyph[s.kind] ?? "•"}</text>
                 <text x={s.x - 62} y={s.y + 4} fontSize={11} fontFamily="var(--font-mono)" fill="var(--text)">
@@ -124,8 +125,8 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
                 key={r.run_id}
                 data-node
                 onClick={() => onSelect(r.run_id)}
-                className="cursor-pointer"
-                style={{ transformOrigin: `${r.x}px ${r.y}px`, transformBox: "view-box" }}
+                ref={cssVars({ "--o": `${r.x}px ${r.y}px` })}
+                className="origin-(--o) cursor-pointer [transform-box:view-box]"
               >
                 {r.run_id === selected && <circle cx={r.x} cy={r.y} r={22} fill="none" stroke="var(--accent)" strokeWidth={2} />}
                 <circle cx={r.x} cy={r.y} r={16} fill="var(--panel)" stroke={verdictColor[r.verdict] ?? "var(--muted)"} strokeWidth={2.5} />
@@ -140,9 +141,9 @@ const CampaignGraph = ({ tick, selected, onSelect }: { tick: number; selected?: 
             ))}
           </svg>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10.5px] text-muted">
-            <span><span style={{ color: "var(--amber)" }}>━</span> same number, site or sender</span>
-            <span><span style={{ color: "var(--blue)" }}>┅</span> same wording</span>
-            <span><span style={{ color: "var(--blue)" }}>┈</span> same story (who they pretend to be, what they want)</span>
+            <span><span className="text-amber">━</span> same number, site or sender</span>
+            <span><span className="text-blue">┅</span> same wording</span>
+            <span><span className="text-blue">┈</span> same story (who they pretend to be, what they want)</span>
             <span>click a message to open it</span>
           </div>
         </>

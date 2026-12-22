@@ -2,7 +2,7 @@
 
 import { animate, stagger, svg } from "animejs";
 import { useEffect, useRef, useState } from "react";
-import { guardianPost, useAuth, verdictColor, type Callback, type Pending, type Run } from "@/lib/kinguard";
+import { guardianPost, useAuth, verdictColor, verdictText, type Callback, type Pending, type Run } from "@/lib/kinguard";
 import { approveFreeze } from "@/lib/passkey";
 
 const EvidenceBoard = ({ run, pending, parentName, onNeedToken, onFlash }: { run?: Run; pending: Pending[]; parentName: string; onNeedToken: () => boolean; onFlash: (m: string) => void }) => {
@@ -61,7 +61,7 @@ const EvidenceBoard = ({ run, pending, parentName, onNeedToken, onFlash }: { run
             <circle ref={ring} cx="50" cy="50" r="42" fill="none" stroke={v ? verdictColor[v.label] : "var(--line)"} strokeWidth="8" strokeLinecap="round" />
           </svg>
           <div>
-            <div ref={label} className="text-3xl font-bold uppercase tracking-tight" style={{ color: v ? verdictColor[v.label] : "var(--muted)" }}>
+            <div ref={label} className={`text-3xl font-bold uppercase tracking-tight ${v ? verdictText[v.label] : "text-muted"}`}>
               {v ? v.label : run?.state === "killed" ? "stopped" : run ? "checking…" : "—"}
             </div>
             <div className="font-mono text-xs text-muted">{v ? `${Math.round(v.confidence * 100)}% confidence` : run?.state ?? "idle"}</div>
@@ -70,14 +70,14 @@ const EvidenceBoard = ({ run, pending, parentName, onNeedToken, onFlash }: { run
         <ul ref={list} className="mt-4 space-y-2 text-sm">
           {(v?.evidence ?? []).map((e, i) => (
             <li key={i} className="flex gap-2 rounded-md bg-black/25 px-3 py-2">
-              <span style={{ color: verdictColor[v?.label ?? "safe"] }}>▸</span> {e}
+              <span className={verdictText[v?.label ?? "safe"]}>▸</span> {e}
             </li>
           ))}
         </ul>
         {tools.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-1.5">
             {tools.map((t) => (
-              <span key={t.call_id} className="rounded-full border border-line px-2 py-0.5 font-mono text-[10.5px]" style={{ color: t.status === "ok" ? "var(--green)" : t.status === "running" ? "var(--amber)" : "var(--red)" }}>
+              <span key={t.call_id} className={`rounded-full border border-line px-2 py-0.5 font-mono text-[10.5px] ${t.status === "ok" ? "text-green" : t.status === "running" ? "text-amber" : "text-red"}`}>
                 {t.tool} {t.status === "cancelled" ? "✕ cancelled" : t.status === "running" ? "…" : ""}
               </span>
             ))}
@@ -87,12 +87,12 @@ const EvidenceBoard = ({ run, pending, parentName, onNeedToken, onFlash }: { run
 
       {checks.length > 0 && (
         <div className="panel border-sky-500/40 p-4">
-          <span className="label" style={{ color: "var(--blue)" }}>“Is this really you?”</span>
+          <span className="label text-blue!">“Is this really you?”</span>
           {checks.map((c) => (
             <div key={c.action_id} className="mt-3 flex flex-wrap items-center justify-between gap-3">
               <div className="text-sm">
                 Asked {c.to ?? "family"} on their known number <span className="font-mono text-xs text-muted">{c.action_id}</span>
-                <div className="font-mono text-xs" style={{ color: c.status === "answered_no" ? "var(--red)" : c.status === "answered_yes" ? "var(--green)" : "var(--blue)" }}>
+                <div className={`font-mono text-xs ${c.status === "answered_no" ? "text-red" : c.status === "answered_yes" ? "text-green" : "text-blue"}`}>
                   {c.status === "prepared" ? "waiting for an answer…" : c.status === "answered_no" ? "not them: confirmed scam" : c.status === "answered_yes" ? "confirmed real" : c.status.replace("_", " ")}
                 </div>
               </div>
@@ -114,12 +114,12 @@ const EvidenceBoard = ({ run, pending, parentName, onNeedToken, onFlash }: { run
 
       {runPending.length > 0 && (
         <div className="panel border-amber-500/40 p-4">
-          <span className="label" style={{ color: "var(--amber)" }}>Waiting for guardian approval</span>
+          <span className="label text-amber!">Waiting for guardian approval</span>
           {runPending.map((p) => (
             <div key={p.action_id} className="mt-3 flex items-center justify-between gap-3">
               <div className="text-sm">
                 Freeze card <span className="font-mono text-xs text-muted">{p.action_id}</span>
-                <div className="font-mono text-xs" style={{ color: p.status === "committed" ? "var(--green)" : p.status === "rolled_back" ? "var(--red)" : "var(--amber)" }}>
+                <div className={`font-mono text-xs ${p.status === "committed" ? "text-green" : p.status === "rolled_back" ? "text-red" : "text-amber"}`}>
                   {p.status.replace("_", " ")}
                   {p.name && ` · approved by ${p.name}`}
                 </div>

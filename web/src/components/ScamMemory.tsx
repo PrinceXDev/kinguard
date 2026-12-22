@@ -58,8 +58,8 @@ const ScamMemory = ({ recall, tick, onNeedToken }: { recall?: Recall; tick: numb
 
       {recall &&
         (recall.seen ? (
-          <div ref={box} className="mt-3 rounded-md border px-3 py-2" style={{ borderColor: recall.strong ? "var(--red)" : "var(--amber)", background: "rgba(255,90,106,0.06)" }}>
-            <div className="font-mono text-[11px] font-bold uppercase" style={{ color: recall.strong ? "var(--red)" : "var(--amber)" }}>
+          <div ref={box} className={`mt-3 rounded-md border bg-red/6 px-3 py-2 ${recall.strong ? "border-red" : "border-amber"}`}>
+            <div className={`font-mono text-[11px] font-bold uppercase ${recall.strong ? "text-red" : "text-amber"}`}>
               {recall.loose ? "Same kind of scam seen before" : "Seen before"}
             </div>
             <ul className="mt-1 space-y-0.5 text-sm">

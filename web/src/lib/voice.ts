@@ -141,11 +141,11 @@ export type VoiceStats = {
   timeline: { day: string; likely_synthetic: number; possibly_synthetic: number; no_signs: number; inconclusive: number }[];
 };
 
-export const VERDICT: Record<VoiceVerdict, { label: string; color: string; icon: string; short: string }> = {
-  likely_synthetic: { label: "Likely cloned", short: "Cloned", color: "var(--red)", icon: "▲" },
-  possibly_synthetic: { label: "Possibly cloned", short: "Possible", color: "var(--amber)", icon: "◆" },
-  no_signs: { label: "No signs found", short: "No signs", color: "var(--green)", icon: "●" },
-  inconclusive: { label: "Inconclusive", short: "Unclear", color: "var(--muted)", icon: "○" },
+export const VERDICT: Record<VoiceVerdict, { label: string; color: string; text: string; bg: string; icon: string; short: string }> = {
+  likely_synthetic: { label: "Likely cloned", short: "Cloned", color: "var(--red)", text: "text-red", bg: "bg-red", icon: "▲" },
+  possibly_synthetic: { label: "Possibly cloned", short: "Possible", color: "var(--amber)", text: "text-amber", bg: "bg-amber", icon: "◆" },
+  no_signs: { label: "No signs found", short: "No signs", color: "var(--green)", text: "text-green", bg: "bg-green", icon: "●" },
+  inconclusive: { label: "Inconclusive", short: "Unclear", color: "var(--muted)", text: "text-muted", bg: "bg-muted", icon: "○" },
 };
 
 export const REASON: Record<string, string> = {
@@ -157,7 +157,7 @@ export const REASON: Record<string, string> = {
 };
 
 // Ground-truth series colours, validated for CVD separation on the dark panel.
-export const TRUTH = { real: "#5b7bf0", clone: "#d0721f" } as const;
+export const TRUTH = { real: "bg-[#5b7bf0]", clone: "bg-[#d0721f]" } as const;
 
 export const fetchVoiceStats = () => apiGet<VoiceStats>("/api/voice/stats");
 export const fetchVoiceChecks = () => apiGet<{ checks: VoiceRow[] }>("/api/voice/checks").then((j) => j.checks ?? []);

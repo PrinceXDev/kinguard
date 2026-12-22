@@ -30,7 +30,7 @@ func NewTelegramNotifier(token, outbox string) *TelegramNotifier {
 
 func (t *TelegramNotifier) Send(ctx context.Context, m *family.Member, text string) (string, error) {
 	if t.Token == "" || m.TelegramChatID == "" {
-		return "outbox", t.writeOutbox(m, text)
+		return "outbox", t.writeOutbox(ctx, m, text)
 	}
 	form := url.Values{"chat_id": {m.TelegramChatID}, "text": {text}, "disable_web_page_preview": {"true"}}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
@@ -48,7 +48,10 @@ func (t *TelegramNotifier) Send(ctx context.Context, m *family.Member, text stri
 	return "telegram", nil
 }
 
-func (t *TelegramNotifier) writeOutbox(m *family.Member, text string) error {
+func (t *TelegramNotifier) writeOutbox(ctx context.Context, m *family.Member, text string) error {
+	if err := ctx.Err(); err != nil {
+		return err // cancelled by the kill switch, exactly as a network send would be
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(t.Outbox), 0o750); err != nil {
@@ -68,7 +71,7 @@ func (t *TelegramNotifier) writeOutbox(m *family.Member, text string) error {
 // callback data is "kg:<check_id>:yes|no"; in sandbox mode it goes to the outbox.
 func (t *TelegramNotifier) Ask(ctx context.Context, m *family.Member, text, checkID string) (string, error) {
 	if t.Token == "" || m.TelegramChatID == "" {
-		return "outbox", t.writeOutbox(m, text+" (check "+checkID+")")
+		return "outbox", t.writeOutbox(ctx, m, text+" (check "+checkID+")")
 	}
 	kb, _ := json.Marshal(map[string]any{"inline_keyboard": [][]map[string]string{{
 		{"text": "Yes, it's real", "callback_data": "kg:" + checkID + ":yes"},
@@ -93,7 +96,7 @@ type ApprovalAsker interface {
 // a chat button cannot carry, while saying no is the safe direction.
 func (t *TelegramNotifier) AskApproval(ctx context.Context, m *family.Member, text, actionID string, rejectOnly bool) (string, error) {
 	if t.Token == "" || m.TelegramChatID == "" {
-		return "outbox", t.writeOutbox(m, text+" (action "+actionID+")")
+		return "outbox", t.writeOutbox(ctx, m, text+" (action "+actionID+")")
 	}
 	row := []map[string]string{{"text": "Reject", "callback_data": "kga:" + actionID + ":reject"}}
 	if !rejectOnly {

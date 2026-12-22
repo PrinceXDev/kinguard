@@ -82,7 +82,10 @@ type Extractor interface {
 	Name() string
 }
 
-type Usage struct{ In, Out int64 }
+type Usage struct {
+	In, Out   int64
+	Model, ID string // which model answered, and its response id
+}
 
 // MaxBodyRunes bounds what we send to any model (trap: 200 KB emails).
 const MaxBodyRunes = 12000

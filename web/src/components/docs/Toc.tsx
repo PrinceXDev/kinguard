@@ -26,7 +26,7 @@ const Toc = ({ items }: { items: TocItem[] }) => {
       <ul>
         {items.map((i) => (
           <li key={i.id}>
-            <a href={`#${i.id}`} className="toc-link" data-active={active === i.id} style={{ paddingLeft: i.depth === 3 ? 24 : 12 }}>
+            <a href={`#${i.id}`} className={`toc-link ${i.depth === 3 ? "pl-6!" : ""}`} data-active={active === i.id}>
               {i.text}
             </a>
           </li>

@@ -2,6 +2,7 @@
 
 import { animate, stagger } from "animejs";
 import { useEffect, useRef, useState } from "react";
+import { cssVars } from "@/lib/cssVars";
 import { REASON, TRUTH, VERDICT, type VoiceStats, type VoiceVerdict } from "@/lib/voice";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -31,20 +32,20 @@ const Panel = ({ title, sub, children, className = "" }: { title: string; sub?: 
   </section>
 );
 
-const Tile = ({ label, value, hint, color }: { label: string; value: string; hint?: string; color?: string }) => (
+const Tile = ({ label, value, hint, tone = "" }: { label: string; value: string; hint?: string; tone?: string }) => (
   <div className="panel flex flex-col gap-0.5 p-4">
-    <span className="font-mono text-2xl font-semibold tabular-nums" style={{ color }}>{value}</span>
+    <span className={`font-mono text-2xl font-semibold tabular-nums ${tone}`}>{value}</span>
     <span className="label">{label}</span>
     {hint && <span className="text-[11px] text-muted">{hint}</span>}
   </div>
 );
 
-const Legend = ({ items }: { items: { label: string; color: string; icon?: string }[] }) => (
+const Legend = ({ items }: { items: { label: string; bg: string; text?: string; icon?: string }[] }) => (
   <div className="mb-2 flex flex-wrap gap-3 text-[11px] text-muted">
     {items.map((i) => (
       <span key={i.label} className="flex items-center gap-1.5">
-        <i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} />
-        {i.icon && <span aria-hidden style={{ color: i.color }}>{i.icon}</span>}
+        <i className={`inline-block h-2.5 w-2.5 rounded-sm ${i.bg}`} />
+        {i.icon && <span aria-hidden className={i.text}>{i.icon}</span>}
         {i.label}
       </span>
     ))}
@@ -58,19 +59,19 @@ const Timeline = ({ s }: { s: VoiceStats }) => {
   const max = Math.max(1, ...s.timeline.map((d) => d.likely_synthetic + d.possibly_synthetic + d.no_signs + d.inconclusive));
   return (
     <Panel title="Checks per day" sub="Last 14 days, by voice verdict">
-      <Legend items={ORDER.map((v) => ({ label: VERDICT[v].short, color: VERDICT[v].color, icon: VERDICT[v].icon }))} />
+      <Legend items={ORDER.map((v) => ({ label: VERDICT[v].short, bg: VERDICT[v].bg, text: VERDICT[v].text, icon: VERDICT[v].icon }))} />
       <div ref={ref} className="flex h-40 items-end gap-1 border-b border-line">
         {s.timeline.map((d, i) => {
           const total = d.likely_synthetic + d.possibly_synthetic + d.no_signs + d.inconclusive;
           return (
             <div key={d.day} className="relative flex h-full flex-1 flex-col justify-end" onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}>
               {hi === i && <Tip text={`${d.day.slice(5)} · ${total} checks · ${d.likely_synthetic} cloned · ${d.possibly_synthetic} possible`} />}
-              <div data-grow className="flex origin-bottom flex-col-reverse gap-[2px]" style={{ height: `${(total / max) * 100}%` }}>
+              <div data-grow ref={cssVars({ "--h": `${(total / max) * 100}%` })} className="flex h-(--h) origin-bottom flex-col-reverse gap-[2px]">
                 {ORDER.slice()
                   .reverse()
                   .map((v) => {
                     const n = d[v];
-                    return n ? <div key={v} className="rounded-[3px]" style={{ flex: n, background: VERDICT[v].color, opacity: hi === null || hi === i ? 1 : 0.45 }} /> : null;
+                    return n ? <div key={v} ref={cssVars({ "--n": n })} className={`flex-(--n) rounded-[3px] ${VERDICT[v].bg} ${hi === null || hi === i ? "" : "opacity-45"}`} /> : null;
                   })}
               </div>
             </div>
@@ -93,22 +94,22 @@ const Histogram = ({ s }: { s: VoiceStats }) => {
   const tot = (i: number) => h.real[i] + h.clone[i] + h.unlabelled[i];
   const max = Math.max(1, ...h.real.map((_, i) => tot(i)));
   const series = [
-    { k: "clone" as const, label: "Confirmed clone", color: TRUTH.clone },
-    { k: "real" as const, label: "Confirmed real", color: TRUTH.real },
-    { k: "unlabelled" as const, label: "Not labelled", color: "#3a3f55" },
+    { k: "clone" as const, label: "Confirmed clone", bg: TRUTH.clone },
+    { k: "real" as const, label: "Confirmed real", bg: TRUTH.real },
+    { k: "unlabelled" as const, label: "Not labelled", bg: "bg-[#3a3f55]" },
   ];
   return (
     <Panel title="Score distribution" sub="Synthetic score of every scored check. Dashed lines: possibly (35) and likely (60) thresholds.">
       <Legend items={series} />
       <div ref={ref} className="relative flex h-40 items-end gap-1 border-b border-line">
         {[0.35, 0.6].map((t) => (
-          <div key={t} className="pointer-events-none absolute inset-y-0 border-l border-dashed border-white/30" style={{ left: `${t * 100}%` }} />
+          <div key={t} ref={cssVars({ "--x": `${t * 100}%` })} className="pointer-events-none absolute inset-y-0 left-(--x) border-l border-dashed border-white/30" />
         ))}
         {h.real.map((_, i) => (
           <div key={i} className="relative flex h-full flex-1 flex-col justify-end" onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)}>
             {hi === i && <Tip text={`score ${i * 10}–${i * 10 + 9} · ${h.clone[i]} clone · ${h.real[i]} real · ${h.unlabelled[i]} unlabelled`} />}
-            <div data-grow className="flex origin-bottom flex-col-reverse gap-[2px]" style={{ height: `${(tot(i) / max) * 100}%` }}>
-              {series.map((sr) => (h[sr.k][i] ? <div key={sr.k} className="rounded-[3px]" style={{ flex: h[sr.k][i], background: sr.color }} /> : null))}
+            <div data-grow ref={cssVars({ "--h": `${(tot(i) / max) * 100}%` })} className="flex h-(--h) origin-bottom flex-col-reverse gap-[2px]">
+              {series.map((sr) => (h[sr.k][i] ? <div key={sr.k} ref={cssVars({ "--n": h[sr.k][i] })} className={`flex-(--n) rounded-[3px] ${sr.bg}`} /> : null))}
             </div>
           </div>
         ))}
@@ -133,11 +134,11 @@ const CheckRates = ({ s }: { s: VoiceStats }) => {
               <span>{c.label}</span>
               <span className="font-mono text-muted">
                 {pct(c.flag_rate)} of {c.ran}
-                {c.labelled_real > 0 && <span style={{ color: c.alarms_on_real ? "var(--amber)" : undefined }}> · {c.alarms_on_real}/{c.labelled_real} false alarm</span>}
+                {c.labelled_real > 0 && <span className={c.alarms_on_real ? "text-amber" : ""}> · {c.alarms_on_real}/{c.labelled_real} false alarm</span>}
               </span>
             </div>
             <div className="mt-1 h-2 rounded bg-black/30">
-              <div data-growx className="h-full origin-left rounded" style={{ width: `${Math.max(1, c.flag_rate * 100)}%`, background: "var(--accent)" }} />
+              <div data-growx ref={cssVars({ "--w": `${Math.max(1, c.flag_rate * 100)}%` })} className="h-full w-(--w) origin-left rounded bg-accent" />
             </div>
           </div>
         ))}
@@ -243,12 +244,12 @@ const Failures = ({ s }: { s: VoiceStats }) => {
       <div ref={ref} className="grid gap-5 lg:grid-cols-3">
         <div className="grid grid-cols-3 content-start gap-2 text-center">
           {[
-            ["unreadable", pct(s.error_rate), s.error_rate > 0.1 ? "var(--red)" : undefined],
-            ["inconclusive", pct(s.inconclusive_rate), s.inconclusive_rate > 0.3 ? "var(--amber)" : undefined],
-            ["cut at 3 min", String(s.truncated), undefined],
+            ["unreadable", pct(s.error_rate), s.error_rate > 0.1 ? "text-red" : ""],
+            ["inconclusive", pct(s.inconclusive_rate), s.inconclusive_rate > 0.3 ? "text-amber" : ""],
+            ["cut at 3 min", String(s.truncated), ""],
           ].map(([k, v, c]) => (
             <div key={k} className="rounded-lg border border-line py-2">
-              <div className="font-mono text-lg" style={{ color: c }}>{v}</div>
+              <div className={`font-mono text-lg ${c}`}>{v}</div>
               <div className="text-[10px] uppercase tracking-wider text-muted">{k}</div>
             </div>
           ))}
@@ -263,7 +264,7 @@ const Failures = ({ s }: { s: VoiceStats }) => {
                   <span className="font-mono text-muted">{n}</span>
                 </div>
                 <div className="mt-1 h-1.5 rounded bg-black/30">
-                  <div data-growx className="h-full origin-left rounded bg-[var(--muted)]" style={{ width: `${(n / maxR) * 100}%` }} />
+                  <div data-growx ref={cssVars({ "--w": `${(n / maxR) * 100}%` })} className="h-full w-(--w) origin-left rounded bg-muted" />
                 </div>
               </div>
             ))
@@ -278,7 +279,7 @@ const Failures = ({ s }: { s: VoiceStats }) => {
             <div key={k} className="mb-1 flex items-center gap-2 font-mono text-xs">
               <span className="w-8 text-muted">{k}</span>
               <div className="h-1.5 flex-1 rounded bg-black/30">
-                <div data-growx className="h-full origin-left rounded bg-[var(--accent)]" style={{ width: `${Math.max(1, (v / maxL) * 100)}%` }} />
+                <div data-growx ref={cssVars({ "--w": `${Math.max(1, (v / maxL) * 100)}%` })} className="h-full w-(--w) origin-left rounded bg-accent" />
               </div>
               <span className="w-14 text-right">{Math.round(v)} ms</span>
             </div>
@@ -319,7 +320,7 @@ const Outcomes = ({ s }: { s: VoiceStats }) => {
               <span className="font-mono">{st.v}</span>
             </div>
             <div className="mt-1 h-2.5 rounded bg-black/30">
-              <div data-growx className="h-full origin-left rounded bg-[var(--accent)]" style={{ width: `${Math.max(1, (st.v / max) * 100)}%` }} />
+              <div data-growx ref={cssVars({ "--w": `${Math.max(1, (st.v / max) * 100)}%` })} className="h-full w-(--w) origin-left rounded bg-accent" />
             </div>
           </div>
         ))}
@@ -344,9 +345,9 @@ const VoiceAnalytics = ({ stats }: { stats: VoiceStats | null }) => {
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <Tile label="recordings checked" value={String(s.total)} hint={`${s.by_source.voicemail ?? 0} voicemail · ${s.by_source.lab ?? 0} lab`} />
-        <Tile label="voices flagged" value={String(flagged)} color="var(--red)" hint={`${pct(s.synthetic_rate)} of all`} />
+        <Tile label="voices flagged" value={String(flagged)} tone="text-red" hint={`${pct(s.synthetic_rate)} of all`} />
         <Tile label="guardian-confirmed accuracy" value={s.feedback.labelled ? pct(s.feedback.accuracy) : "–"} hint={`${s.feedback.labelled} labelled`} />
-        <Tile label="false-alarm rate" value={s.feedback.fp + s.feedback.tn ? pct(s.feedback.fpr) : "–"} color={s.feedback.fp ? "var(--amber)" : undefined} hint="real voices flagged" />
+        <Tile label="false-alarm rate" value={s.feedback.fp + s.feedback.tn ? pct(s.feedback.fpr) : "–"} tone={s.feedback.fp ? "text-amber" : ""} hint="real voices flagged" />
         <Tile label="could not judge" value={pct(s.inconclusive_rate)} hint={`${s.errors} unreadable`} />
         <Tile label="p95 analysis time" value={`${Math.round(s.latency_p95_ms)} ms`} hint={`avg ${s.avg_speech_sec.toFixed(1)}s of speech`} />
       </div>

@@ -54,6 +54,7 @@ type Server struct {
 	Health    *health.Supervisor
 	Passkeys  *passkey.Manager
 	Witness   *witness.Witness // nil when no off-machine copy is configured
+	Mailbox   *ingest.IMAP     // nil when no real mailbox is configured
 
 	verifyMu    sync.Mutex
 	verifyCache verifyResult
@@ -311,7 +312,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	out := map[string]any{
 		"killed": s.RC.Killed(), "inflight": s.RC.InFlight(), "parent_name": s.Family.ParentName,
 		"family": ms, "cards": cs, "planner": s.Planner, "extractor": s.Extractor,
-		"mock": s.Cfg.MockLLM, "policy": policy.Source(),
+		"held": s.Store.HeldCount(), "mock": s.Cfg.MockLLM, "policy": policy.Source(),
 		"approval_timeout": s.Cfg.ApprovalTimeout.String(),
 		"retention":        "off",
 	}
@@ -329,6 +330,10 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	}
 	if st, err := s.Store.Stats(); err == nil {
 		out["stats"] = st
+	}
+	out["audit_copy"] = s.Witness != nil // false: the log exists only on this machine
+	if s.Mailbox != nil {
+		out["mailbox"] = s.Mailbox.Status()
 	}
 	if s.Health != nil {
 		out["health"] = s.Health.Snapshot()
@@ -445,6 +450,7 @@ func (s *Server) resume(w http.ResponseWriter, r *http.Request) {
 	_ = os.Remove(filepath.Join(s.Cfg.DataDir, "KILL"))
 	if s.RC.Resume() {
 		s.Bus.Emit("", "kill.released", map[string]any{"by": a.ID})
+		go s.Agent.CatchUp(s.Cfg.Recheck)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"killed": false})
 }
@@ -678,13 +684,26 @@ func (s *Server) smsWebhook(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, "store error")
 		return
 	}
+	msg := extract.Message{ID: id, Channel: "sms", From: m.From, Body: m.Body}
+	if !dup {
+		// Stored before the 202, so "accepted" is true even if the kill switch
+		// is on or the daemon stops a moment later.
+		err := s.Agent.Accept(msg)
+		if err != nil && !errors.Is(err, agent.ErrDuplicate) {
+			_ = s.Store.ForgetDelivery(smsKey(m)) // let the provider's retry through
+			jsonErr(w, http.StatusInternalServerError, "store error")
+			return
+		}
+		dup = err != nil
+	}
 	if dup {
 		// 200, not an error: the provider must stop retrying a delivery we have.
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "duplicate": true})
 		return
 	}
-	ingest.Dispatch(s.Agent, extract.Message{ID: id, Channel: "sms", From: m.From, Body: m.Body}, nil)
-	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+	held := s.RC.Killed()
+	ingest.DispatchAccepted(s.Agent, msg)
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "held": held})
 }
 
 var providerID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -700,8 +719,12 @@ func (s *Server) smsID(m inMsg) (string, bool, error) {
 		id := "sms_p_" + m.ID
 		return id, s.Store.HasMessage(id), nil
 	}
+	dup, err := s.Store.SeenRecently(smsKey(m), SMSDedupWindow)
+	return "sms_" + uuid.NewString()[:8], dup, err
+}
+
+func smsKey(m inMsg) string {
 	from := strings.TrimSpace(m.From)
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s|%s", len(from), from, m.Body))) // length prefix: no from/body boundary ambiguity
-	dup, err := s.Store.SeenRecently("sms:"+hex.EncodeToString(sum[:]), SMSDedupWindow)
-	return "sms_" + uuid.NewString()[:8], dup, err
+	return "sms:" + hex.EncodeToString(sum[:])
 }

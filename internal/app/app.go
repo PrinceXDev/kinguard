@@ -110,6 +110,19 @@ func Build(cfg *config.Config) (*App, error) {
 		PubKey: keyPath + ".pub", Planner: primaryPl, Extractor: primaryEx, Notifier: notifier, Health: hs, Witness: wit}, nil
 }
 
+// RecheckBackup gives messages the backup rules passed during an outage a
+// second look with the model. While the last call failed, one message is used
+// to test the water; after a success the rest follow.
+func (a *App) RecheckBackup() int {
+	if a.Cfg.MockLLM || a.Health.Degraded() {
+		return 0
+	}
+	if !a.Health.Healthy() {
+		return a.Agent.RecheckBackup(1)
+	}
+	return a.Agent.RecheckBackup(20)
+}
+
 // buildWitness returns nil unless a git clone or a timestamp authority is set.
 func buildWitness(cfg *config.Config) *witness.Witness {
 	var pubs []witness.Publisher
@@ -142,6 +155,13 @@ func (a *App) Recover() {
 	}
 	for _, id := range stuck {
 		a.Bus.Emit("", "action.failed", map[string]any{"action_id": id, "why": "the daemon stopped mid-commit"})
+	}
+	// Stored but never run: the process stopped between the two. Held here,
+	// before any channel starts, so the first CatchUp picks them up.
+	if n, err := a.Store.HoldUnstarted(24 * time.Hour); err != nil {
+		slog.Error("recover unstarted messages", "err", err)
+	} else if n > 0 {
+		a.Bus.Emit("", "message.recovered", map[string]any{"count": n, "why": "stored but not checked before the daemon stopped"})
 	}
 	// Anything whose window ran out while we were down is resolved now.
 	a.Agent.ExpireLedger()

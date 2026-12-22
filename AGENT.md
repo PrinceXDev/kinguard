@@ -19,7 +19,7 @@
 ## Architecture
 
 ```
-inputs (Mailpit poll | data/inbox drop folder | HMAC SMS webhook | guardian demo API | voicemail upload)
+inputs (IMAP mailbox | Mailpit poll | data/inbox drop folder | HMAC SMS webhook | guardian demo API | voicemail upload)
    │                       voicemail audio ──► internal/voice (8 checks, numbers only; audio dropped)
    ▼                                                     │ voice.Report rides on the message
 agent.Handle ──► extract (quarantined, no tools) ──► Sanitize (offsets, enums, formats)
@@ -142,6 +142,7 @@ Or one at a time:
 ```
 go test ./...                                  # unit + pipeline tests
 go run ./cmd/kgctl traps traps/own             # trap pack -> tests/trap-results.md
+KG_TRAPS_OUT=tests/unseen go run ./cmd/kgctl traps traps/unseen   # cases the rules were not tuned on
 go run ./cmd/kgctl verify-audit                # audit chain + signatures
 go run ./cmd/kgctl voice web/public/voice/lab-clone.wav   # voice clone checks on one recording, offline
 go run ./cmd/kgctl soak --minutes 5 --restart-every 20 --fail-every 7   # unattended run + report

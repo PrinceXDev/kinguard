@@ -78,6 +78,9 @@ Says what the `Authorization: Bearer` token on the request unlocks. Needs no tok
 ```json
 {
   "killed": false,
+  "held": 0,
+  "audit_copy": false,
+  "mailbox": { "connected": true, "last_ok": "2026-12-22T09:14:00Z" },
   "inflight": 0,
   "parent_name": "Meera",
   "family": [{ "Key": "guardian", "Name": "Asha", "Role": "guardian", "Relationship": "daughter" }],
@@ -239,7 +242,7 @@ Both fields are optional. `older_than` defaults to `KG_RETENTION`; days (`30d`) 
 
 ## POST /api/webhooks/sms
 
-Body `{"from": "...", "body": "...", "id": "<optional provider message id>"}`, signed. Response `202 {"ok": true}`, or `200 {"ok": true, "duplicate": true}` for a retried delivery (same `id`, or same sender and body within 10 minutes). Errors: `404 sms webhook disabled`, `401 bad signature`, `413 too large` (over 64 KB), `400` as for the demo route. Full guide and signing examples: [Channels](/docs/channels).
+Body `{"from": "...", "body": "...", "id": "<optional provider message id>"}`, signed. Response `202 {"ok": true, "held": false}` once the message is stored (`held` is `true` while the kill switch is on: it is checked after re-arm), or `200 {"ok": true, "duplicate": true}` for a retried delivery (same `id`, or same sender and body within 10 minutes). Errors: `404 sms webhook disabled`, `401 bad signature`, `413 too large` (over 64 KB), `400` as for the demo route. Full guide and signing examples: [Channels](/docs/channels).
 
 ## GET /api/stream (SSE)
 
@@ -289,7 +292,12 @@ data: {"seq":2,"ts":"2026-11-27T05:18:44.0981419Z","run_id":"run_48f32e98","type
 | `approval.escalated` | yes | `action_id`, `member`, `name`, `pos`, `via`, `override` |
 | `approval.skipped_quiet` | yes | `action_id`, `member`, `pos` |
 | `alert.digest` | yes | `member`, `levels` (counts), `total`, `alerts` (`level`, `channel`, `org` for each held alert, first 50 only), `via` |
-| `run.recheck` | yes | `of_run`, `message_id`: a fresh run re-reading an interrupted one |
+| `run.recheck` | yes | `of_run`, `message_id`: a fresh run re-reading one that was interrupted, killed, or judged `safe` by the backup rules |
+| `model.call` | yes | `role` (`reader` or `planner`), `model` that answered, `response_id`, `tokens_in`, `tokens_out` |
+| `message.held`, `message.unheld` | no | `message_id`, `channel`: stored during a kill, then released for checking |
+| `message.recovered` | no | messages stored but not started before a restart, now queued |
+| `mailbox.connected`, `mailbox.down` | no | `folder`, or `why` it cannot be reached |
+| `mailbox.quarantined`, `mailbox.restored`, `mailbox.not_found` | no | `message_id`, `folder`: an email moved in the real mailbox |
 | `run.finished` | yes | `state`, `tokens_in`, `tokens_out`, `cost_usd`, `error` |
 | `kill.engaged` | no | `by` (`passkey:<member>`, `shared-token` or `file`), `inflight_runs`, `rolled_back` (count) |
 | `passkey.invited` | no | `member`, `name`, `by`, `expires_at` (never the code) |

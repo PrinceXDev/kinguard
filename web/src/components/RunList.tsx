@@ -2,7 +2,7 @@
 
 import { animate } from "animejs";
 import { useEffect, useRef } from "react";
-import { verdictColor, type Run } from "@/lib/kinguard";
+import { verdictText, type Run } from "@/lib/kinguard";
 
 const icon: Record<string, string> = { email: "✉", voicemail: "☏", sms: "✆" };
 
@@ -21,20 +21,19 @@ const RunList = ({ runs, selected, onSelect }: { runs: Run[]; selected?: string;
       <ul ref={listRef} className="flex-1 space-y-1.5 overflow-y-auto pr-1">
         {runs.length === 0 && <li className="px-2 py-6 text-center text-sm text-muted">No messages yet.</li>}
         {runs.map((r) => {
-          const c = r.verdict ? verdictColor[r.verdict.label] : "var(--muted)";
+          const c = r.verdict ? verdictText[r.verdict.label] : "text-muted";
           return (
             <li key={r.id}>
               <button
                 onClick={() => onSelect(r.id)}
-                className="w-full rounded-lg border px-3 py-2 text-left transition hover:bg-white/5"
-                style={{ borderColor: selected === r.id ? "var(--accent)" : "var(--line)" }}
+                className={`w-full rounded-lg border px-3 py-2 text-left transition hover:bg-white/5 ${selected === r.id ? "border-accent" : "border-line"}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-sm">
                     <span className="mr-1.5 text-muted">{icon[r.channel] ?? "•"}</span>
                     {r.subject || r.sender || r.channel}
                   </span>
-                  <span className="shrink-0 font-mono text-[10px] font-bold uppercase" style={{ color: c }}>
+                  <span className={`shrink-0 font-mono text-[10px] font-bold uppercase ${c}`}>
                     {r.verdict?.label ?? (r.state === "killed" ? "killed" : "…")}
                   </span>
                 </div>

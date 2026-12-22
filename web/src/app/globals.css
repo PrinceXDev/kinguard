@@ -20,8 +20,18 @@
   --color-panel-2: var(--panel-2);
   --color-line: var(--line);
   --color-muted: var(--muted);
+  --color-red: var(--red);
+  --color-green: var(--green);
+  --color-blue: var(--blue);
+  --color-amber: var(--amber);
+  --color-accent: var(--accent);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+}
+
+/* Diagonal red stripes: digital silence in the voice X-ray. */
+@utility bg-hatch-red {
+  background: repeating-linear-gradient(45deg, var(--red) 0 2px, transparent 2px 4px);
 }
 
 html,
@@ -99,6 +109,8 @@ mark.kg {
 
 .scanline {
   position: absolute;
+  top: 0;
+  opacity: 0;
   left: 0;
   right: 0;
   height: 56px;

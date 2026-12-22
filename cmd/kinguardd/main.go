@@ -45,11 +45,22 @@ func main() {
 	// in flight when the process stopped, and approval windows that ran out
 	// while it was down.
 	a.Recover()
-	go a.RecheckInterrupted()
+	// A kill outlives a restart: it is written to disk, and read back before
+	// anything runs, so a container restart cannot quietly re-arm the agent.
+	killFile := filepath.Join(cfg.DataDir, "KILL")
+	a.RC.OnKill(func(by string) {
+		if err := os.WriteFile(killFile, []byte(by+"\n"), 0o600); err != nil {
+			slog.Error("kill switch is on but could not be saved; a restart would re-arm the agent", "err", err)
+		}
+	})
+	watchKillFile(ctx, cfg.DataDir, a)
+	go func() {
+		a.RecheckInterrupted()
+		a.Agent.CatchUp(cfg.Recheck)
+	}()
 	go a.Heartbeat(ctx, cfg.Heartbeat)
 	go a.Retention(ctx, cfg.Retention)
 
-	watchKillFile(ctx, cfg.DataDir, a)
 	mp := ingest.NewMailpit(cfg.MailpitURL, a.Agent, a.RC.Killed)
 	mp.Known = a.Store.HasMessage
 	go mp.Run(ctx, 3*time.Second)
@@ -82,23 +93,37 @@ func main() {
 				a.Agent.ExpireLedger()
 				a.Agent.Escalate()
 				a.Agent.FlushDigests()
+				a.Agent.CatchUp(cfg.Recheck)
+				if cfg.Recheck {
+					a.RecheckBackup()
+				}
 			}
 		}
 	}()
+	var mailbox *ingest.IMAP
+	if cfg.IMAPAddr != "" {
+		mailbox = &ingest.IMAP{Addr: cfg.IMAPAddr, User: cfg.IMAPUser, Password: cfg.IMAPPassword, Folder: cfg.IMAPFolder,
+			Quarantine: cfg.IMAPQuarantine, Insecure: cfg.IMAPInsecure, Agent: a.Agent, Store: a.Store, RC: a.RC,
+			Emit: func(kind string, data map[string]any) { a.Bus.Emit("", kind, data) }}
+		go mailbox.Run(ctx, cfg.IMAPPoll)
+	}
 	inbox := filepath.Join(cfg.DataDir, "inbox")
 	go (&ingest.Folder{Dir: inbox, H: a.Agent, Killed: a.RC.Killed}).Run(ctx, 2*time.Second)
 
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: (&server.Server{Cfg: cfg, Agent: a.Agent, Bus: a.Bus, RC: a.RC, Store: a.Store, Family: a.Family,
-			PubKey: a.PubKey, Planner: a.Planner, Extractor: a.Extractor, Health: a.Health, Witness: a.Witness}).Router(),
+			PubKey: a.PubKey, Planner: a.Planner, Extractor: a.Extractor, Health: a.Health, Witness: a.Witness, Mailbox: mailbox}).Router(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second, // slow request bodies; no WriteTimeout because the event stream is long-lived
 		MaxHeaderBytes:    64 << 10,
 		IdleTimeout:       120 * time.Second,
 	}
-	a.Bus.Emit("", "agent.started", map[string]any{"planner": a.Planner, "extractor": a.Extractor, "mock": cfg.MockLLM,
+	a.Bus.Emit("", "agent.started", map[string]any{"planner": a.Planner, "extractor": a.Extractor, "mock": cfg.MockLLM, "audit_copy": a.Witness != nil,
 		"approval_timeout": cfg.ApprovalTimeout.String(), "heartbeat": cfg.Heartbeat.String(), "retention": retentionLabel(cfg.Retention)})
+	if a.Witness == nil {
+		slog.Warn("audit log has no off-machine copy: whoever controls this computer could rewrite it unnoticed. Set KG_WITNESS_GIT_DIR (see docs: Audit log)")
+	}
 	slog.Info("kinguard running", "addr", cfg.Addr, "planner", a.Planner, "extractor", a.Extractor, "inbox", inbox,
 		"approval_timeout", cfg.ApprovalTimeout, "heartbeat", cfg.Heartbeat, "retention", retentionLabel(cfg.Retention))
 

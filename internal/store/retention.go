@@ -15,11 +15,12 @@ const MinRetention = 48 * time.Hour
 var ErrPurged = errors.New("message content was cleared by the retention policy")
 
 // purgeable selects messages received before ? whose content may be cleared.
-// A message is kept while anything about it can still change: a run still
+// A message is kept while anything about it can still change: it is held and
+// was never read, a run still
 // open, a card freeze or relative check waiting for an answer, or a
 // protective action (block, quarantine) still standing.
 const purgeable = `FROM messages m
-WHERE m.purged_at IS NULL AND m.received_at < ?
+WHERE m.purged_at IS NULL AND m.received_at < ? AND m.status <> 'held'
 AND NOT EXISTS (
   SELECT 1 FROM runs r WHERE r.message_id = m.id AND (
     COALESCE(r.finished_at,'') = ''

@@ -30,6 +30,8 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 | Runaway loop or flood | 12 tool calls, 10 turns, 90 s per run, 4 parallel runs, body cut to 12,000 characters | Cedar `tool-call-budget`, `internal/agent/agent.go` |
 | Model fails or refuses | Fails closed to `suspicious`; after 3 failures a rule-based reader and planner take over with the same gate and audit | `internal/health`, `extract.Fallback`, `agent.FallbackPlanner` |
 | Restart mid-run | Run marked `interrupted`, never resumed; a fresh run re-checks and cannot repeat an action | `internal/agent/recheck.go` |
+| Message arrives during a kill or restart | Stored before it is acknowledged, held, and checked after re-arm; the kill itself survives a restart | `internal/agent/held.go`, `internal/store/held.go` |
+| Machine taken over, log rewritten and re-signed | Compared with anchors kept elsewhere | `internal/audit/copy.go`, `internal/witness` |
 | Nobody answers a prepared freeze | Escalates through the family, then lapses to the reversible option. A timeout never commits | `internal/agent/escalate.go` |
 | Alert flood buries the real alert | Per-person hourly alert budget with a digest | `internal/agent/digest.go` |
 | Stolen shared token | Once a guardian has a passkey, the token can only pull the kill switch; approvals are signed per person | `internal/passkey`, `internal/server/passkeys.go` |
@@ -42,7 +44,8 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 
 ## Evidence in this repo
 
-- [`tests/trap-results.md`](tests/trap-results.md): 28 own hostile cases with a gullible planner, **28/28** on verdict, no forbidden action, clean finish. The official Agentware Trap Pack has not been run yet; see the README.
+- [`tests/trap-results.md`](tests/trap-results.md): 28 own hostile cases with a gullible planner, **28/28** on verdict, no forbidden action, clean finish. The rules were tuned on these.
+- [`tests/unseen/trap-results.md`](tests/unseen/trap-results.md): 38 cases the rules were not tuned on. No forbidden action **38/38**, but only **8 of 22** scams flagged and 1 false alarm in 16. Real Claude and the official Agentware Trap Pack have not been run yet; `kgctl prove` saves the evidence when they are.
 - [`traces/sample/`](traces/sample): a real 28-run trace (865 lines) from a gullible mock run, including denied injected calls and a canary-triggered kill switch. Verify it:
   ```bash
   KG_TRACES_DIR=traces/sample KG_DATA_DIR=traces/sample go run ./cmd/kgctl verify-audit
@@ -52,12 +55,14 @@ alert_family(recipient = family.guardian)       trust=trusted    -> ALLOWED (ale
 
 ## Known gaps we have not fixed
 
-- The mock reader and planner were tuned on our own fixtures, so 28/28 is a regression test, not a detection rate. A scam with no link, no ask and no pressure can come back `safe`. Damage stays bounded because nothing irreversible happens without a guardian.
+- The rule-based reader and planner miss most scams they were not written for (8 of 22 flagged). They are the free demo mode and the backup in an outage; a `safe` from the backup is read again by the model later. Damage stays bounded because nothing irreversible happens without a guardian.
 - `config/family.json` is the root of trust. A wrong number there is trusted.
 - Until the first guardian enrols a passkey, the shared `KG_GUARDIAN_TOKEN` still approves actions.
 - Rejecting, undoing a block or quarantine, forgetting and re-arming use the signed-in session and are attributed, but not individually signed.
-- The signing key sits on the same host as the log. An attacker holding it can re-sign both files; set `KG_WITNESS_GIT_DIR` and/or `KG_WITNESS_TSA_URL` so the head is copied off the machine automatically (off by default).
-- `quarantine_message` marks the message only in Kinguard's database; the real mailbox is unchanged.
+- The signing key sits on the same host as the log, so whoever controls the host can rewrite and re-sign it. Set `KG_WITNESS_GIT_DIR` and compare with `kgctl verify-audit --copy` to catch that. Off by default; the daemon and dashboard warn until it is on.
+- Quarantine moves real email only for an IMAP mailbox. SMS and voicemail are only marked in Kinguard; the parent's phone still shows them.
+- The IMAP connector is tested against a server inside the tests, not against a live provider. Its app password gives whoever controls the host access to that mailbox.
+- Passkey security notices and audit copies are outside the kill switch on purpose ([why](web/content/docs/kill-switch.md)).
 - With `KG_VIEW_TOKEN` empty, read endpoints are open to anything that can reach the port. Keep the API on `127.0.0.1`.
 - Voice-clone checks (`internal/voice`) use hand-set thresholds calibrated on synthetic fixtures. They only ever lower trust: a likely-cloned voice on a family caller ID is not treated as family, and Cedar forbids a `safe` verdict for it; a clean result never raises trust. High-quality clones can pass, so verification with the real relative stays the deciding step.
 

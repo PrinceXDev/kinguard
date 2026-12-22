@@ -1,14 +1,15 @@
 ---
 title: Channels
-description: How email, voicemail transcripts and SMS get in: Mailpit polling, the drop folder, the signed SMS webhook and the demo API.
+description: How email, voicemail transcripts and SMS get in: a real IMAP mailbox, Mailpit polling, the drop folder, the signed SMS webhook and the demo API.
 group: Operate
 order: 2
 ---
 
-Kinguard has four inputs. All of them produce the same internal message (`channel`, `from`, `subject`, `body`) and go through the same pipeline. Code: `internal/ingest/ingest.go` and `internal/server/server.go`.
+Kinguard has five inputs. All of them produce the same internal message (`channel`, `from`, `subject`, `body`) and go through the same pipeline. Code: `internal/ingest/` and `internal/server/server.go`.
 
 | Input | Channel | Auth | Polling / timing |
 |---|---|---|---|
+| IMAP mailbox | `email` | app password over TLS | every 15 s |
 | Mailpit | `email` | none (sandbox on localhost) | every 3 s |
 | Drop folder `data/inbox/` | `voicemail`, `sms`, or any channel in a JSON file | file system access | every 2 s |
 | `POST /api/webhooks/sms` | `sms` | HMAC-SHA256 signature | on request |
@@ -16,9 +17,44 @@ Kinguard has four inputs. All of them produce the same internal message (`channe
 
 Each message is handled once. A repeated message id is ignored ("message already handled").
 
+## A real mailbox (IMAP)
+
+Set these and restart the daemon. It is off until `KG_IMAP_ADDR` is set.
+
+```text title=".env"
+KG_IMAP_ADDR=imap.gmail.com:993
+KG_IMAP_USER=parent@example.com
+KG_IMAP_PASSWORD=your_app_password_here
+KG_AUTHSERV_ID=mx.google.com
+```
+
+Use an **app password**, not the account password. Try it on a spare mailbox first.
+
+```text
+new mail in INBOX
+  → read without marking it read
+  → checked like any other message
+  → scam: moved to "Kinguard Quarantine" in the same mailbox
+  → guardian presses Undo: moved back to INBOX, still unread, not checked again
+```
+
+What to know:
+
+- **Old mail is left alone.** The first connection starts from that moment; only mail that arrives later is read.
+- **It can only read and move.** No code path deletes, sends or replies. The app password itself could do more, so keep it private.
+- **Restarts lose nothing.** The position in the mailbox is stored. If the server renumbers the folder, the last day is read again, because checking twice is better than missing one.
+- **Moves are retried.** The database says where a message should be, and the connector keeps moving it until the mailbox agrees. If the parent moved or deleted it first, that is logged as `mailbox.not_found`.
+- **While the kill switch is on,** mail is neither read nor quarantined. It waits in the mailbox. Undo still works, because a person asked for it.
+- **Losing the mailbox is not silent.** After 3 failed tries `mailbox.down` goes into the signed log and the dashboard shows a red notice.
+- The scam is visible in the inbox until the check finishes: up to 15 seconds of polling plus the run itself.
+- Attachments are not opened; their names are passed on as evidence. The first 4 MB of an email is read.
+- The server must support UIDPLUS (Gmail, Fastmail and Dovecot do). Without it a moved email cannot be found again, so Kinguard refuses to start watching. Personal Outlook.com accounts need OAuth, which is not supported.
+
+The tests (`internal/ingest/imap_test.go`) run against a real IMAP server inside the test process. **It has not been run against a live provider yet.**
+
 ## Email through Mailpit
 
-[Mailpit](https://github.com/axllent/mailpit) is a sandbox SMTP server with a web inbox and HTTP API, so nobody needs a real mailbox.
+[Mailpit](https://github.com/axllent/mailpit) is a sandbox SMTP server with a web inbox and HTTP API, so the demo needs no real mailbox.
 
 ```powershell tab="PowerShell"
 docker run -d --name mailpit -p 127.0.0.1:8025:8025 -p 127.0.0.1:1025:1025 axllent/mailpit
@@ -150,7 +186,7 @@ curl -s -X POST http://127.0.0.1:8080/api/webhooks/sms \
   -H "X-KG-Signature: $SIG" -H 'Content-Type: application/json' --data-binary "$BODY"
 ```
 
-**What you will see:** `{"ok":true}` with status `202`, and a new run on the dashboard.
+**What you will see:** `{"ok":true,"held":false}` with status `202`, and a new run on the dashboard. `202` means the message is stored, not just received.
 
 | Status | `error` | Cause |
 |---|---|---|
@@ -163,7 +199,7 @@ curl -s -X POST http://127.0.0.1:8080/api/webhooks/sms \
 :::warn During a kill
 Providers retry when a delivery times out. Send the provider's own message id as `"id"` (letters, digits, `_` and `-`, up to 64) and a repeat of that id is answered `200 {"ok": true, "duplicate": true}` without a second run. Without an id, the same sender and body within 10 minutes count as one delivery.
 
-The webhook still answers `202` while the kill switch is on, but the agent refuses the message before storing it, so it is lost. Re-send after re-arming.
+While the kill switch is on, the SMS is stored and **held**: the answer is `202 {"ok": true, "held": true}`. It is checked as soon as a guardian re-arms, also after a restart. If it cannot be stored, the answer is an error, so the provider retries.
 :::
 
 ## Demo API

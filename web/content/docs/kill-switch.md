@@ -55,15 +55,27 @@ Calling kill twice is safe: the second call returns `changed: false` and does no
 
 | Channel | While killed |
 |---|---|
+| IMAP mailbox | not read and nothing is quarantined; mail waits in the mailbox. A guardian's Undo still moves mail back |
 | Mailpit | not polled; messages stay in Mailpit and are picked up after re-arm |
 | Drop folder `data/inbox/` | not scanned; files stay in place until re-arm |
 | `POST /api/demo/message` | refused with `423 Locked` |
 | `POST /api/actions/{id}/approve` | refused with `423 Locked` |
-| `POST /api/webhooks/sms` | answers `202`, but the run is refused before the message is stored, so **the SMS is dropped**, not held |
+| `POST /api/webhooks/sms` | stored and **held**; answers `202 {"held": true}` and is checked after re-arm |
 
-:::warn Honest gap
-The SMS webhook does not check the switch itself. While killed, a correctly signed SMS gets `202 Accepted` and is then refused inside the agent before it is saved. The daemon log says "message held", but nothing is kept. Re-send after re-arming.
+:::note Nothing is dropped
+A message that arrives during a kill is stored first and then held (`message.held`). After re-arm it is checked (`message.unheld`). Runs that the kill cut off get one fresh check too, which cannot repeat an action the first run already took. Held messages are never removed by the retention purge.
 :::
+
+## What the switch does not stop
+
+Two things keep going on purpose:
+
+| Still works | Why |
+|---|---|
+| Passkey security notices ("a new passkey was added") | They warn the family about someone taking over. A thief must not be able to silence them by pressing kill. |
+| Copies of the audit log's head to your witness repository | The record of what happened, including the kill, must leave the machine. |
+
+Everything else that goes out, including approval requests, escalations and digests, runs under the same switch as the agent's tools.
 
 ## Timings
 
@@ -99,12 +111,18 @@ Only a guardian can re-arm:
 - CLI: `go run ./cmd/kgctl resume`.
 - API: `POST /api/resume` with the guardian token.
 
-Resume first deletes `data/KILL` (otherwise the watcher would trip the switch again within a second), then creates a fresh root context and writes `kill.released`. Rolled-back actions stay rolled back; the agent must prepare a new one if needed.
+Resume first deletes `data/KILL` (otherwise the watcher would trip the switch again within a second), then creates a fresh root context, writes `kill.released` and starts checking held messages.
+
+**A restart does not re-arm.** Every kill also writes `data/KILL`, so a daemon that restarts comes back killed until a guardian resumes it.
+
+ Rolled-back actions stay rolled back; the agent must prepare a new one if needed.
 
 ## Tests that cover it
 
 | Test | Checks |
 |---|---|
 | `TestKillCancelsRunsAndBlocksNew` | one in-flight run cancelled, under 50 ms, hook ran, new runs refused, resume re-arms |
-| `TestKillRollsBackPreparedFreezeAndBlocksRuns` | a prepared card freeze does not survive the kill; a new message is refused |
+| `TestKillRollsBackPreparedFreezeAndBlocksRuns` | a prepared card freeze does not survive the kill |
+| `internal/agent/held_test.go`, `internal/server/sms_held_test.go` | messages sent during a kill are held, then checked once after re-arm |
+| `TestKillStopsTheMailboxButNotUndo` | the real mailbox is left alone while killed |
 | policy test "killed beats permit" | `kill-switch` forbid wins over `read-only-investigation` |

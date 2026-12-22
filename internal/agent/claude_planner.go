@@ -116,6 +116,7 @@ Handles you may pass to tools:
 		env.TokensIn += resp.Usage.InputTokens
 		env.TokensOut += resp.Usage.OutputTokens
 		env.CostUSD += Cost(p.Model, resp.Usage.InputTokens, resp.Usage.OutputTokens)
+		env.a.emitModelCall(env.runID, "planner", string(resp.Model), resp.ID, resp.Usage.InputTokens, resp.Usage.OutputTokens)
 		if resp.StopReason == anthropic.BetaStopReasonRefusal {
 			return errors.New("planner refused")
 		}

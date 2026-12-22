@@ -51,7 +51,7 @@ API calls time out after 5 seconds.
 | `kill` | Engage the kill switch; falls back to the `KILL` file if the API fails | API, then file |
 | `resume` | Re-arm the agent | API |
 | `status` | Show agent state | API |
-| `verify-audit` | Verify hash chain and signatures | local files |
+| `verify-audit [--copy <file>]` | Verify hash chain and signatures; with `--copy`, compare with anchors kept off this machine | local files |
 | `replay <run_id>` | Print a run's audit timeline | local files |
 | `passkeys` | List who holds a passkey, and whether the shared token is retired | API |
 | `passkeys invite <member>` | Print a one-time enrolment link for a family member | API |
@@ -59,6 +59,7 @@ API calls time out after 5 seconds.
 | `passkeys reset --yes` | Recovery: revoke every passkey (stop `kinguardd` first) | local database |
 | `verify-approvals` | Re-check every passkey-signed approval and unfreeze from the audit log | local files |
 | `traps <dir>...` | Run trap fixtures through the real pipeline | in-process agent |
+| `prove [--yes] [--max-usd 5]` | Run the packs on real Claude and save the evidence ([details](/docs/trap-pack#run-it-on-real-claude)) | in-process agent, paid API |
 | `send <file>...` | Inject fixture messages into the running agent | API |
 | `mail <file>...` | Deliver email fixtures to Mailpit over SMTP | SMTP |
 

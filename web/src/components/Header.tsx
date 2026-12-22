@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { AgentInfo, Member, Role, State } from "@/lib/kinguard";
 
-const Counter = ({ value, label, color, fmt }: { value: number; label: string; color?: string; fmt?: (n: number) => string }) => {
+const Counter = ({ value, label, tone = "", fmt }: { value: number; label: string; tone?: string; fmt?: (n: number) => string }) => {
   const el = useRef<HTMLSpanElement>(null);
   const prev = useRef(0);
   useEffect(() => {
@@ -22,7 +22,7 @@ const Counter = ({ value, label, color, fmt }: { value: number; label: string; c
   }, [value, fmt]);
   return (
     <div className="flex flex-col rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2.5 last:col-span-2 min-[420px]:last:col-span-1 2xl:rounded-none 2xl:border-0 2xl:bg-transparent 2xl:p-0">
-      <span ref={el} className="font-mono text-2xl font-semibold tabular-nums" style={{ color }}>
+      <span ref={el} className={`font-mono text-2xl font-semibold tabular-nums ${tone}`}>
         0
       </span>
       <span className="label">{label}</span>
@@ -66,8 +66,7 @@ const Header = ({ state, info, connected, onKill, onResume, onDemo, onUnlock, on
           <Link href="/docs" className="hover:text-[var(--text)]">Docs</Link>
         </nav>
         <span
-          className="shrink-0 rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-widest"
-          style={{ background: state.killed ? "rgba(255,90,106,0.15)" : "rgba(79,240,160,0.12)", color: state.killed ? "var(--red)" : "var(--green)" }}
+          className={`shrink-0 rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-widest ${state.killed ? "bg-red/15 text-red" : "bg-green/12 text-green"}`}
         >
           {state.killed ? "■ KILLED" : connected ? "● ARMED" : "○ OFFLINE"}
         </span>
@@ -75,9 +74,9 @@ const Header = ({ state, info, connected, onKill, onResume, onDemo, onUnlock, on
 
       <div className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 sm:grid-cols-5 2xl:flex 2xl:flex-1 2xl:flex-wrap 2xl:items-center 2xl:gap-7">
         <Counter value={state.stats.messages} label="messages" />
-        <Counter value={state.stats.scams} label="scams stopped" color="var(--red)" />
-        <Counter value={state.stats.suspicious} label="flagged" color="var(--amber)" />
-        <Counter value={state.stats.blocked} label="calls denied" color="var(--accent)" />
+        <Counter value={state.stats.scams} label="scams stopped" tone="text-red" />
+        <Counter value={state.stats.suspicious} label="flagged" tone="text-amber" />
+        <Counter value={state.stats.blocked} label="calls denied" tone="text-accent" />
         <Counter value={state.stats.cost} label="LLM cost" fmt={usd} />
       </div>
 

@@ -108,6 +108,8 @@ go run ./cmd/kgctl verify-audit
 ```text
 audit OK: 2744 lines, hash chain and ed25519 signatures valid (traces/audit.jsonl)
 anchored:  the chain reaches seq 2700, as committed in traces/anchor.jsonl
+off-machine: not compared. Someone who controls this computer could rewrite the log and re-sign it;
+           pass --copy <kinguard-anchors.jsonl> from your witness repository to rule that out
 ```
 
 Anchors only ever move forward, so an anchor file rewritten to claim a lower sequence is rejected outright.
@@ -128,6 +130,28 @@ anchor written (every 50 lines)
       → git: append to kinguard-anchors.jsonl, commit, push
       → TSA: ask for a signed timestamp of the head hash, save the token
 ```
+
+Until one of these is set, the daemon logs a warning at every start and the dashboard shows a notice.
+
+### Set up the git copy
+
+1. Create an empty **private** repository on a service this computer does not control. Turn on protection against force pushes for its main branch.
+2. Clone it beside Kinguard, for example to `../kinguard-witness`, and check that `git push` works there without asking for a password. Use a key that can write to that one repository only.
+3. Set `KG_WITNESS_GIT_DIR=../kinguard-witness` and restart.
+
+### Compare the log with the copy
+
+A copy helps only if someone compares it. Clone the witness repository **on another computer or fresh from the server**, not from the folder on this machine, then run:
+
+```bash
+go run ./cmd/kgctl verify-audit --copy path/to/fresh-clone/kinguard-anchors.jsonl
+```
+
+```text
+off-machine: matches 54 copied anchors, up to seq 2744
+```
+
+If the log was rewritten, even with the real key, it says `entry N does not match the off-machine copy`. If its end was cut off, it says `the log was cut short`.
 
 The TSA request timestamps the head hash itself, so a token checks with no other input:
 

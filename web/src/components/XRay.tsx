@@ -5,11 +5,11 @@ import { useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import type { Run, Span } from "@/lib/kinguard";
 
-const VOICE_STYLE: Record<string, React.CSSProperties> = {
-  likely_synthetic: { color: "var(--red)", borderColor: "rgba(255,90,106,0.5)" },
-  possibly_synthetic: { color: "var(--amber)", borderColor: "rgba(255,181,71,0.5)" },
-  no_signs: { color: "var(--green)", borderColor: "rgba(79,240,160,0.4)" },
-  inconclusive: { color: "var(--muted)", borderColor: "var(--line)" },
+const VOICE_TONE: Record<string, string> = {
+  likely_synthetic: "border-red/50 text-red",
+  possibly_synthetic: "border-amber/50 text-amber",
+  no_signs: "border-green/40 text-green",
+  inconclusive: "border-line text-muted",
 };
 
 const PRIORITY = ["injection", "phone", "link", "email", "ask", "urgency"];
@@ -78,7 +78,7 @@ const XRay = ({ run }: { run?: Run }) => {
         )}
       </div>
       <div ref={box} className="relative max-h-56 min-h-28 overflow-hidden rounded-lg bg-black/30 p-4 font-mono text-[13px] leading-6">
-        <div ref={scan} className="scanline" style={{ top: 0, opacity: 0 }} />
+        <div ref={scan} className="scanline" />
         {!run && <p className="text-muted">Waiting for the first message. Press “Run demo” or drop a file into data/inbox.</p>}
         {run?.fromHistory && (
           <p className="text-muted">
@@ -101,16 +101,15 @@ const XRay = ({ run }: { run?: Run }) => {
         )}
       </div>
       <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-muted">
-        {[["injection", "hidden instruction"], ["phone", "number / link"], ["ask", "what it asks for"], ["urgency", "pressure"]].map(([k, l]) => (
+        {[["injection", "hidden instruction", "bg-red/30"], ["phone", "number / link", "bg-amber/28"], ["ask", "what it asks for", "bg-accent/28"], ["urgency", "pressure", "bg-accent/18"]].map(([k, l, bg]) => (
           <span key={k} className="flex items-center gap-1.5">
-            <i className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: COLORS[k] }} /> {l}
+            <i className={`inline-block h-2.5 w-2.5 rounded-sm ${bg}`} /> {l}
           </span>
         ))}
         {run?.voice && (
           <Link
             href={run.messageId ? `/dashboard/voice?message=${encodeURIComponent(run.messageId)}` : "/dashboard/voice"}
-            className="ml-auto rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold"
-            style={VOICE_STYLE[run.voice.verdict] ?? VOICE_STYLE.inconclusive}
+            className={`ml-auto rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${VOICE_TONE[run.voice.verdict] ?? VOICE_TONE.inconclusive}`}
             title={`Voice checks: ${run.voice.flagged.join(", ") || "nothing flagged"}`}
           >
             🎙 voice: {run.voice.verdict.replace("_", " ")} · {Math.round(run.voice.score * 100)}
