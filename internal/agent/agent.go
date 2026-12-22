@@ -17,6 +17,7 @@ import (
 	"github.com/kinguard/kinguard/internal/events"
 	"github.com/kinguard/kinguard/internal/extract"
 	"github.com/kinguard/kinguard/internal/family"
+	"github.com/kinguard/kinguard/internal/health"
 	"github.com/kinguard/kinguard/internal/memory"
 	"github.com/kinguard/kinguard/internal/policy"
 	"github.com/kinguard/kinguard/internal/pressure"
@@ -123,30 +124,57 @@ type Outcome struct {
 	Duplicate bool           `json:"duplicate,omitempty"`
 	// Tripped is true when a canary fired the kill switch during this run.
 	Tripped bool `json:"tripped,omitempty"`
+	// Backup is true when the rule-based backup stood in for the model.
+	Backup    bool    `json:"backup,omitempty"`
+	TokensIn  int64   `json:"tokens_in,omitempty"`
+	TokensOut int64   `json:"tokens_out,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
 }
 
 var ErrDuplicate = errors.New("message already handled")
 
+// Handle stores a message and runs it. While the kill switch is on the
+// message is held, and CatchUp runs it after re-arm.
 func (a *Agent) Handle(m extract.Message) (Outcome, error) {
-	if a.rc.Killed() {
-		return Outcome{State: "rejected"}, runctl.ErrKilled
+	if err := a.Accept(m); err != nil {
+		return Outcome{Duplicate: errors.Is(err, ErrDuplicate)}, err
 	}
+	return a.Process(m)
+}
+
+// Accept stores a message durably without running it, so a channel can say
+// "received" truthfully before any slow work starts.
+func (a *Agent) Accept(m extract.Message) error {
 	var hdr *store.Headers
 	if m.Channel == "email" {
 		hdr = &store.Headers{FromName: m.FromName, ReplyTo: m.ReplyTo, AuthResults: m.AuthResults}
 	}
 	fresh, err := a.st.SaveMessage(m.ID, m.Channel, m.From, m.Subject, m.Body, hdr, time.Now())
 	if err != nil {
-		return Outcome{}, err
+		return err
 	}
 	if !fresh {
-		return Outcome{Duplicate: true}, ErrDuplicate
+		return ErrDuplicate
 	}
 	a.saveVoice(m)
+	return nil
+}
+
+// Process runs a message Accept stored, or holds it if the switch is on.
+func (a *Agent) Process(m extract.Message) (Outcome, error) {
+	if a.rc.Killed() {
+		a.hold(m)
+		return Outcome{State: "held"}, runctl.ErrKilled
+	}
 	if out, blocked := a.handleBlocked(m); blocked {
 		return out, nil
 	}
-	return a.run(m, runOpts{})
+	out, err := a.run(m, runOpts{})
+	if errors.Is(err, runctl.ErrKilled) { // killed while waiting for a free slot
+		a.hold(m)
+		out.State = "held"
+	}
+	return out, err
 }
 
 // runOpts set up a re-check: a preset run id and the run it re-reads.
@@ -169,6 +197,7 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 	defer done()
 	ctx, cancel := context.WithTimeout(ctx, a.RunTimeout)
 	defer cancel()
+	ctx, backup := health.Track(ctx)
 
 	runID := o.runID
 	if runID == "" {
@@ -205,6 +234,12 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 			label, conf, note = v.Label, v.Confidence, v.ParentNote
 			a.bus.Emit(runID, "verdict", v)
 		}
+		out.Backup, out.TokensIn, out.TokensOut, out.CostUSD = backup.Load(), tin, tout, cost
+		if out.Backup && label == "safe" {
+			if err := a.st.MarkBackupRun(runID); err != nil {
+				slog.Error("run not queued for a second look", "run", runID, "err", err)
+			}
+		}
 		_ = a.st.FinishRun(runID, state, label, conf, note, errMsg, tin, tout)
 		if m.Voice != nil {
 			outcome := label
@@ -213,7 +248,7 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 			}
 			a.st.SetVoiceRunLabel(runID, outcome)
 		}
-		a.bus.Emit(runID, "run.finished", map[string]any{"state": state, "tokens_in": tin, "tokens_out": tout, "cost_usd": cost, "error": errMsg})
+		a.bus.Emit(runID, "run.finished", map[string]any{"state": state, "tokens_in": tin, "tokens_out": tout, "cost_usd": cost, "error": errMsg, "backup_rules": out.Backup})
 		if label == "scam" || label == "suspicious" {
 			a.campaignChanged(runID, "verdict")
 		}
@@ -223,8 +258,11 @@ func (a *Agent) run(m extract.Message, o runOpts) (Outcome, error) {
 	// 1. Quarantined extraction.
 	_ = a.st.SetRunState(runID, "extracting")
 	ext, usage, err := a.ext.Extract(ctx, m)
+	if usage.ID != "" {
+		a.emitModelCall(runID, "reader", usage.Model, usage.ID, usage.In, usage.Out)
+	}
 	if err != nil {
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return finish("killed", nil, nil, "cancelled during extraction")
 		}
 		// Fail closed: we could not read it, so the parent is told to be careful.
@@ -451,6 +489,12 @@ var modelPrices = map[string][2]float64{
 	"claude-opus-5-5":   {4, 20},
 	"claude-sonnet-5-5": {2, 10},
 	"claude-haiku-5-5":  {0.10, 0.50},
+}
+
+// emitModelCall logs which model really answered. The response id lets the
+// account holder match the line to Anthropic's own records.
+func (a *Agent) emitModelCall(runID, role, model, id string, in, out int64) {
+	a.bus.Emit(runID, "model.call", map[string]any{"role": role, "model": model, "response_id": id, "tokens_in": in, "tokens_out": out})
 }
 
 // Cost estimates USD from published per-million-token prices.

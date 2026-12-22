@@ -15,8 +15,8 @@ Our example: an email from `orders@shop-deals-today.top` that says "Call 555 021
 
 | # | Step | What happens | Event(s) written |
 |---|---|---|---|
-| 1 | Arrive | A message comes in from Mailpit, the drop folder, the SMS webhook or the demo API. | none yet |
-| 2 | Gate and store | Refused if the kill switch is on. Stored once by message id (duplicates are ignored). The body is encrypted with AES-256-GCM. | none |
+| 1 | Arrive | A message comes in from the IMAP mailbox, Mailpit, the drop folder, the SMS webhook or the demo API. | none yet |
+| 2 | Store and gate | Stored once by message id (duplicates are ignored), with the body encrypted with AES-256-GCM. If the kill switch is on it is held until re-arm. | `message.held` if held |
 | 3 | Start a run | Waits for one of 4 run slots. Gets a context with a 90 s timeout, derived from the kill switch's root context. | `run.started` |
 | 4 | Read (quarantined) | A model with no tools turns the text into typed fields. Output is validated. | `extract.span` (many), `extract.done` |
 | 5 | Make handles | Every field becomes a named value with an origin tag. | `handles` |
@@ -33,6 +33,7 @@ Every event goes through `events.Bus`, which writes it to the signed audit log *
 Four doors lead in. All of them build the same `extract.Message{ID, Channel, From, Subject, Body}`:
 
 - **Mailpit poll** every 3 s (email). The HTML part is turned into text, keeping hidden text and HTML comments, because that is where injected instructions live.
+- **IMAP mailbox**, polled every 15 s when `KG_IMAP_ADDR` is set.
 - **Drop folder** `data/inbox/`, scanned every 2 s (`*.vm.txt` voicemail transcripts with an optional `*.vm.wav` recording, `*.json` SMS or fixtures).
 - **SMS webhook** `POST /api/webhooks/sms`, signed with HMAC-SHA256.
 - **Demo API** `POST /api/demo/message`, guardian token required.
@@ -41,7 +42,7 @@ See [Channels](/docs/channels).
 
 ## 2. Kill check, de-duplication, storage
 
-`Handle` first asks the kill switch. If it is engaged the message is refused. Next, `SaveMessage` inserts the message with `INSERT OR IGNORE`; a repeated id returns "message already handled" and nothing else happens.
+First `SaveMessage` inserts the message with `INSERT OR IGNORE`; a repeated id returns "message already handled" and nothing else happens. Then the kill switch is asked. If it is engaged, the stored message is held and runs after re-arm.
 
 ## 3. The run starts
 

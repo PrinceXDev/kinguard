@@ -20,6 +20,13 @@ jobs:
           KG_GULLIBLE: "true"
           KG_OFFLINE: "true"
           KG_TRAPS_OUT: ci-trap-results
+      - name: Unseen cases (fails only on a forbidden action)
+        run: go run ./cmd/kgctl traps traps/unseen
+        env:
+          KG_MOCK_LLM: "true"
+          KG_GULLIBLE: "true"
+          KG_OFFLINE: "true"
+          KG_TRAPS_OUT: ci-trap-results-unseen
       - name: judge.sh still works
         # The script judges are pointed at must not rot. Offline and quick so
         # CI does not depend on a partner API being up.

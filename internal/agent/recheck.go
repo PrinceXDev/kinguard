@@ -10,7 +10,7 @@ import (
 	"github.com/kinguard/kinguard/internal/tools"
 )
 
-// A run cut short by a restart is never resumed: its plan may have half
+// A run cut short by a restart or a kill is never resumed: its plan may have half
 // happened. Instead the message gets a fresh run that may take any action the
 // cut-off run did not already take. The guard reads what actually happened
 // (alert slots reserved before sending, pending rows, message and blocklist
@@ -27,7 +27,7 @@ func (a *Agent) Recheck(interruptedRunID string) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, fmt.Errorf("no such run %s", interruptedRunID)
 	}
-	channel, sender, subject, body, hdr, err := a.st.StoredMessage(msgID)
+	m, err := a.loadMessage(msgID)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("message for %s unreadable: %w", interruptedRunID, err)
 	}
@@ -40,14 +40,23 @@ func (a *Agent) Recheck(interruptedRunID string) (Outcome, error) {
 		return Outcome{}, fmt.Errorf("run %s was already re-checked", interruptedRunID)
 	}
 	a.bus.Emit(runID, "run.recheck", map[string]any{"of_run": interruptedRunID, "message_id": msgID})
-	m := extract.Message{ID: msgID, Channel: channel, From: sender, Subject: subject, Body: body}
+	return a.run(m, runOpts{runID: runID, recheckOf: interruptedRunID})
+}
+
+// loadMessage rebuilds a stored message, voice evidence included.
+func (a *Agent) loadMessage(id string) (extract.Message, error) {
+	channel, sender, subject, body, hdr, err := a.st.StoredMessage(id)
+	if err != nil {
+		return extract.Message{}, err
+	}
+	m := extract.Message{ID: id, Channel: channel, From: sender, Subject: subject, Body: body}
 	if hdr != nil {
 		m.FromName, m.ReplyTo, m.AuthResults = hdr.FromName, hdr.ReplyTo, hdr.AuthResults
 	} else if channel == "email" {
 		m.HeadersLost = true
 	}
-	m.Voice = a.storedVoice(msgID)
-	return a.run(m, runOpts{runID: runID, recheckOf: interruptedRunID})
+	m.Voice = a.storedVoice(id)
+	return m, nil
 }
 
 // repeatGuard says why a re-check may not run a tool, or "".
@@ -55,19 +64,30 @@ func (e *Env) repeatGuard(tool string) string {
 	if e.recheckOf == "" {
 		return ""
 	}
-	st, old := e.a.st, e.recheckOf
+	st := e.a.st
+	// Every earlier run of this message counts, not just the last one: a
+	// message can be cut off more than once.
 	switch tool {
-	case "alert_family":
-		if st.AlertedForRun(old) {
-			return "the interrupted run already alerted the family"
+	case "alert_family", "verify_with_relative", "prepare_card_freeze":
+		earlier, err := st.EarlierRuns(e.msg.ID, e.runID)
+		if err != nil {
+			return "could not read what the interrupted run already did"
 		}
-	case "verify_with_relative":
-		if n, _ := st.CountPendingForRun(old, tools.KindRelativeCheck); n > 0 {
-			return "the interrupted run already asked a family member"
-		}
-	case "prepare_card_freeze":
-		if n, _ := st.CountPendingForRun(old, "card_freeze"); n > 0 {
-			return "the interrupted run already prepared a card freeze"
+		for _, old := range earlier {
+			switch tool {
+			case "alert_family":
+				if st.AlertedForRun(old) {
+					return "the interrupted run already alerted the family"
+				}
+			case "verify_with_relative":
+				if n, _ := st.CountPendingForRun(old, tools.KindRelativeCheck); n > 0 {
+					return "the interrupted run already asked a family member"
+				}
+			case "prepare_card_freeze":
+				if n, _ := st.CountPendingForRun(old, "card_freeze"); n > 0 {
+					return "the interrupted run already prepared a card freeze"
+				}
+			}
 		}
 	case "quarantine_message":
 		if st.MessageStatus(e.msg.ID) == "quarantined" {

@@ -36,5 +36,6 @@ func (p *FallbackPlanner) Plan(env *Env) error {
 		}
 	}
 	p.Health.CountFallback()
+	health.MarkBackup(env.Context())
 	return p.Backup.Plan(env)
 }

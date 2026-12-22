@@ -82,9 +82,8 @@ const Passkeys = ({ family, tick, onNeedToken, onFlash }: { family?: AgentInfo["
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="label">Who can approve · passkeys</span>
         <span
-          className="rounded-full px-3 py-1 font-mono text-[10.5px] tracking-widest"
+          className={`rounded-full px-3 py-1 font-mono text-[10.5px] tracking-widest ${locked ? "bg-green/12 text-green" : "bg-amber/12 text-amber"}`}
           title={locked ? "Approvals need a person's passkey. The shared token can still pull the kill switch." : "No guardian has a passkey yet, so the shared token still approves freezes."}
-          style={{ background: locked ? "rgba(79,240,160,0.12)" : "rgba(255,190,90,0.12)", color: locked ? "var(--green)" : "var(--amber)" }}
         >
           {locked ? "SHARED TOKEN RETIRED" : "SHARED TOKEN STILL APPROVES"}
         </span>
@@ -110,7 +109,7 @@ const Passkeys = ({ family, tick, onNeedToken, onFlash }: { family?: AgentInfo["
               {keys.length === 0 ? (
                 // Once the token is retired, someone without a passkey can only reject,
                 // so the escalation ladder cannot collect an approval from them.
-                <p className="mt-2 text-xs" style={{ color: locked ? "var(--amber)" : "var(--muted)" }}>
+                <p className={`mt-2 text-xs ${locked ? "text-amber" : "text-muted"}`}>
                   {locked
                     ? `⚠ No passkey: ${m.Name} can reject a freeze from Telegram but cannot approve one. Invite them so the escalation ladder can reach someone who can.`
                     : `No passkey yet${m.Role === "guardian" ? ": approvals from them can't carry their name." : "."}`}
@@ -165,17 +164,17 @@ const Passkeys = ({ family, tick, onNeedToken, onFlash }: { family?: AgentInfo["
         </div>
         {verify && (
           <div className="mt-3 space-y-1.5">
-            <div className="font-mono text-[11px]" style={{ color: verify.chain_ok ? "var(--green)" : "var(--red)" }}>
+            <div className={`font-mono text-[11px] ${verify.chain_ok ? "text-green" : "text-red"}`}>
               {verify.chain_ok ? "✓ audit chain intact" : `✗ audit chain broken: ${verify.chain_error}`}
             </div>
             {verify.checks.length === 0 && <p className="text-xs text-muted">No approvals or unfreezes yet.</p>}
             {verify.checks.map((c) => {
               const who = c.name ?? c.by;
               const verb = c.decision === "unfreeze" ? "unfroze" : "approved";
-              const color = !c.ok ? "var(--red)" : c.proof === "passkey" ? "var(--green)" : "var(--muted)";
+              const tone = !c.ok ? "text-red" : c.proof === "passkey" ? "text-green" : "text-muted";
               return (
                 <div key={c.seq} className="flex flex-wrap items-center gap-2 rounded-md bg-black/25 px-3 py-1.5 font-mono text-[11px]">
-                  <span style={{ color }}>{!c.ok ? "✗" : c.proof === "passkey" ? "✓" : "–"}</span>
+                  <span className={tone}>{!c.ok ? "✗" : c.proof === "passkey" ? "✓" : "–"}</span>
                   <span>#{c.seq}</span>
                   <span>
                     {who} {verb} {c.action_id}

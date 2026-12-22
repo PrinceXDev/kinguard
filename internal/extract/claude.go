@@ -58,7 +58,7 @@ func (c *Claude) Extract(ctx context.Context, m Message) (Result, Usage, error) 
 	if err != nil {
 		return Result{}, Usage{}, err
 	}
-	u := Usage{In: resp.Usage.InputTokens, Out: resp.Usage.OutputTokens}
+	u := Usage{In: resp.Usage.InputTokens, Out: resp.Usage.OutputTokens, Model: string(resp.Model), ID: resp.ID}
 	if resp.StopReason == anthropic.StopReasonRefusal {
 		return Result{}, u, errors.New("extractor refused")
 	}

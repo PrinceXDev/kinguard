@@ -135,7 +135,7 @@ A soak writes to its own data and traces directory under `data/soak/`, so it nev
 | `KG_ESCALATE_AFTER` | `10m` | time each person on the approval ladder gets before the next is asked; `0` asks only the first |
 | `KG_ALERT_BUDGET` | `6` | family alerts per member per hour before the rest are held for a digest; `0` = no cap |
 | `KG_DIGEST_EVERY` | `30m` | how long the oldest held alert waits before the digest goes out |
-| `KG_RECHECK` | `true` | re-check messages whose run a restart cut short |
+| `KG_RECHECK` | `true` | re-check messages whose run was cut short, or that only the backup rules read |
 | `KG_HEARTBEAT` | `1m` | heartbeat interval; `0` disables |
 | `KG_DEGRADE_AFTER` | `3` | consecutive model failures before falling back |
 | `KG_DEGRADE_COOLOFF` | `1m` | how long the model path stays skipped |
@@ -145,5 +145,5 @@ A soak writes to its own data and traces directory under `data/soak/`, so it nev
 
 - **A re-check is not a replay.** It reaches its own verdict and skips what was already done; the email's sender headers are stored encrypted, so it runs the same sender checks. An email saved before headers were kept has none, and its re-check does not treat an exact family address as family.
 - **Quiet hours use the daemon's local time zone.**
-- **Degraded means worse.** The rule-based reader misses more than Claude does. The policy still bounds the damage, but a long outage means more scams scored `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
+- **Degraded means worse.** On cases it was not tuned for, the rule-based reader flagged only 8 of 22 scams ([unseen cases](/docs/trap-pack#unseen-cases)). So its `safe` is provisional: when Claude answers again, those messages are read again and the family is alerted if the verdict changes (`TestOutageVerdictIsRecheckedByTheModel`). Until then a missed scam stays in the inbox. The heartbeat and the soak report both state the degraded-run count.
 - **The soak is a regression test, not a field trial.** It replays known fixtures. It proves the daemon survives time, restarts and outages; it does not prove detection quality.

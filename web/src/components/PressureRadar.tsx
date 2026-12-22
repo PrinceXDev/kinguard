@@ -2,6 +2,7 @@
 
 import { animate, stagger } from "animejs";
 import { useEffect, useRef } from "react";
+import { cssVars } from "@/lib/cssVars";
 import type { Pressure } from "@/lib/kinguard";
 
 const SIZE = 220;
@@ -13,7 +14,7 @@ const point = (i: number, n: number, r: number) => {
   return [C + Math.cos(a) * r, C + Math.sin(a) * r];
 };
 
-const levelColor = { low: "var(--green)", medium: "var(--amber)", high: "var(--red)" } as const;
+const levelTone = { low: "text-green", medium: "text-amber", high: "text-red" } as const;
 
 // Manipulation-Pressure radar: eight tactics, how hard the message pushes on each.
 const PressureRadar = ({ pressure }: { pressure?: Pressure }) => {
@@ -30,14 +31,14 @@ const PressureRadar = ({ pressure }: { pressure?: Pressure }) => {
   }, [pressure]);
 
   const poly = signals.map((s, i) => point(i, n, Math.max(0.04, s.value) * R).join(",")).join(" ");
-  const color = pressure ? levelColor[pressure.level] : "var(--muted)";
+  const tone = pressure ? levelTone[pressure.level] : "text-muted";
 
   return (
     <div className="panel p-4">
       <div className="flex items-center justify-between">
         <span className="label">Manipulation pressure</span>
         {pressure && (
-          <span className="font-mono text-xs font-bold uppercase" style={{ color }}>
+          <span className={`font-mono text-xs font-bold uppercase ${tone}`}>
             {pressure.level} · {Math.round(pressure.score * 100)}
           </span>
         )}
@@ -62,7 +63,7 @@ const PressureRadar = ({ pressure }: { pressure?: Pressure }) => {
                 </g>
               );
             })}
-            <polygon ref={shape} points={poly} fill={color} fillOpacity={0.22} stroke={color} strokeWidth={1.5} style={{ transformOrigin: `${C}px ${C}px` }} />
+            <polygon ref={shape} points={poly} fill="currentColor" fillOpacity={0.22} stroke="currentColor" strokeWidth={1.5} className={`origin-[110px_110px] ${tone}`} />
           </svg>
           <p className="mt-1 text-sm leading-relaxed">{pressure.explanation}</p>
           <ul ref={bars} className="mt-3 space-y-1.5">
@@ -76,7 +77,7 @@ const PressureRadar = ({ pressure }: { pressure?: Pressure }) => {
                     <span className="font-mono text-muted">{s.evidence?.length ? `“${s.evidence[0]}”` : ""}</span>
                   </div>
                   <div className="mt-0.5 h-1.5 rounded bg-black/30">
-                    <div data-bar className="h-full origin-left rounded" style={{ width: `${s.value * 100}%`, background: s.weight >= 1 ? "var(--red)" : "var(--amber)" }} />
+                    <div data-bar ref={cssVars({ "--w": `${s.value * 100}%` })} className={`h-full w-(--w) origin-left rounded ${s.weight >= 1 ? "bg-red" : "bg-amber"}`} />
                   </div>
                 </li>
               ))}

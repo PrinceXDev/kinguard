@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { cssVars } from "@/lib/cssVars";
 import { analyzeVoice, fileToUpload, MAX_CLIP_SEC, Recorder, sendVoicemail, urlToUpload, type Source, type VoiceReport } from "@/lib/voice";
 
 type Clip = { b64: string; source: Source; name: string; seconds?: number; url: string };
@@ -209,8 +210,8 @@ const VoiceCapture = ({ onReport, onNeedToken, onFlash }: { onReport: (r: VoiceR
           <button
             onClick={recording ? stopRec : startRec}
             aria-pressed={recording}
-            className="relative grid h-20 w-20 place-items-center rounded-full border-2 font-mono text-xs font-bold tracking-widest"
-            style={{ borderColor: recording ? "var(--red)" : "var(--accent)", boxShadow: recording ? `0 0 ${8 + level * 40}px rgba(255,90,106,${0.3 + level * 0.5})` : undefined }}
+            ref={cssVars({ "--glow": `0 0 ${8 + level * 40}px rgba(255,90,106,${0.3 + level * 0.5})` })}
+            className={`relative grid h-20 w-20 place-items-center rounded-full border-2 font-mono text-xs font-bold tracking-widest ${recording ? "border-red [box-shadow:var(--glow)]" : "border-accent"}`}
           >
             {recording ? "STOP" : "REC"}
           </button>

@@ -32,7 +32,7 @@ const WhatIf = ({ run }: { run?: Run }) => {
                   <p className="mt-1 text-sm">{d.counterfactual!.without}</p>
                 </div>
                 <div data-right className="rounded-md border border-emerald-500/40 bg-emerald-500/5 p-2.5">
-                  <div className="font-mono text-[10px] font-bold tracking-widest" style={{ color: "var(--green)" }}>
+                  <div className="font-mono text-[10px] font-bold tracking-widest text-green">
                     WITH KINGUARD
                   </div>
                   <p className="mt-1 text-sm">{d.counterfactual!.with}</p>

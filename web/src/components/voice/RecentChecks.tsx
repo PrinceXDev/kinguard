@@ -7,7 +7,7 @@ const time = (iso: string) => {
   return isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 
-const LABEL_COLOR: Record<string, string> = { scam: "var(--red)", suspicious: "var(--amber)", safe: "var(--green)" };
+const LABEL_COLOR: Record<string, string> = { scam: "text-red", suspicious: "text-amber", safe: "text-green" };
 
 // Every voice check, newest first. Guardians label the ground truth here,
 // which is what the accuracy numbers are computed from.
@@ -62,13 +62,13 @@ const RecentChecks = ({ rows, selected, onSelect, onNeedToken, onFlash, onChange
                   <td className="text-xs">{r.source}</td>
                   <td className="font-mono text-xs">{r.sender || "–"}</td>
                   <td>
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: v.color }}>
+                    <span className={`inline-flex items-center gap-1 text-xs font-semibold ${v.text}`}>
                       <span aria-hidden>{v.icon}</span> {v.short}
                     </span>
                   </td>
                   <td className="pr-4 text-right font-mono text-xs">{r.verdict === "inconclusive" ? "–" : Math.round(r.score * 100)}</td>
                   <td className="max-w-[260px] truncate pr-3 text-xs text-muted">{r.report.flagged?.join(", ") || (r.reason ? r.reason.replace(/_/g, " ") : "none")}</td>
-                  <td className="text-xs font-semibold" style={{ color: LABEL_COLOR[r.run_label] }}>{r.source === "lab" ? "–" : r.run_label || "running"}</td>
+                  <td className={`text-xs font-semibold ${LABEL_COLOR[r.run_label] ?? ""}`}>{r.source === "lab" ? "–" : r.run_label || "running"}</td>
                   <td className="text-right">
                     <div className="inline-flex gap-1" onClick={(e) => e.stopPropagation()}>
                       {(["real", "clone"] as const).map((l) => (

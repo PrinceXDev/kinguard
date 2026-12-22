@@ -2,6 +2,7 @@
 
 import { animate, stagger } from "animejs";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { cssVars } from "@/lib/cssVars";
 import { decodeSpec, REASON, VERDICT, type VoiceReport, type VoiceViz } from "@/lib/voice";
 
 const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -68,23 +69,23 @@ const Spectrogram = ({ viz, duration, edgeHz, seamFlag }: { viz: VoiceViz; durat
         }}
         onMouseLeave={() => setHover(null)}
       >
-        <canvas ref={canvas} className="h-full w-full" style={{ imageRendering: "pixelated" }} role="img" aria-label="Spectrogram of the recording" />
+        <canvas ref={canvas} className="h-full w-full [image-rendering:pixelated]" role="img" aria-label="Spectrogram of the recording" />
         {ticks.map((h) => (
-          <span key={h} className="pointer-events-none absolute left-1 font-mono text-[10px] text-white/60" style={{ top: `${100 - (rowOf(h) / viz.rows) * 100}%`, transform: "translateY(-50%)" }}>
+          <span key={h} ref={cssVars({ "--y": `${100 - (rowOf(h) / viz.rows) * 100}%` })} className="pointer-events-none absolute left-1 top-(--y) -translate-y-1/2 font-mono text-[10px] text-white/60">
             {fmtHz(h)}
           </span>
         ))}
         {edgeY >= 0 && edgeY <= 100 && (
-          <div className="pointer-events-none absolute inset-x-0" style={{ top: `${edgeY}%` }}>
-            <div className="border-t-2 border-dashed" style={{ borderColor: seamFlag ? "var(--red)" : "rgba(255,255,255,0.35)" }} />
-            <span className="absolute right-1 -translate-y-full rounded bg-black/70 px-1.5 font-mono text-[10px]" style={{ color: seamFlag ? "var(--red)" : "var(--muted)" }}>
+          <div ref={cssVars({ "--y": `${edgeY}%` })} className="pointer-events-none absolute inset-x-0 top-(--y)">
+            <div className={`border-t-2 border-dashed ${seamFlag ? "border-red" : "border-white/35"}`} />
+            <span className={`absolute right-1 -translate-y-full rounded bg-black/70 px-1.5 font-mono text-[10px] ${seamFlag ? "text-red" : "text-muted"}`}>
               {seamFlag ? "seam " : "edge "}
               {fmtHz(edgeHz)}Hz
             </span>
           </div>
         )}
         {hover && (
-          <div className="pointer-events-none absolute z-10 rounded border border-line bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px]" style={{ left: Math.min(hover.x + 10, 9999), top: Math.max(0, hover.y - 30) }}>
+          <div ref={cssVars({ "--x": `${hover.x + 10}px`, "--y": `${Math.max(0, hover.y - 30)}px` })} className="pointer-events-none absolute left-(--x) top-(--y) z-10 rounded border border-line bg-[var(--panel-2)] px-2 py-1 font-mono text-[11px]">
             {hover.t.toFixed(2)}s · {fmtHz(hover.hz)}Hz
           </div>
         )}
@@ -151,15 +152,15 @@ const PauseStrip = ({ viz, duration }: { viz: VoiceViz; duration: number }) => {
         <span className="label">Speech &amp; pauses</span>
         <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm bg-[var(--accent)]/70" /> speech</span>
         <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-full bg-[var(--green)]" /> breath heard</span>
-        <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm" style={{ background: "repeating-linear-gradient(45deg,var(--red) 0 2px,transparent 2px 4px)" }} /> digital silence</span>
+        <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm bg-hatch-red" /> digital silence</span>
       </div>
       <div className="relative h-7 rounded-lg border border-line bg-black/20">
         {(viz.speech ?? []).map(([a, b], i) => (
-          <div key={i} className="absolute inset-y-1.5 rounded-sm bg-[var(--accent)]/70" style={{ left: pct(a), width: `calc(${pct(b - a)} - 1px)` }} title={`speech ${a.toFixed(2)}–${b.toFixed(2)}s`} />
+          <div key={i} ref={cssVars({ "--x": pct(a), "--w": `calc(${pct(b - a)} - 1px)` })} className="absolute inset-y-1.5 left-(--x) w-(--w) rounded-sm bg-accent/70" title={`speech ${a.toFixed(2)}–${b.toFixed(2)}s`} />
         ))}
         {(viz.pauses ?? []).map((p, i) => (
-          <div key={i} className="absolute inset-y-0" style={{ left: pct(p.start), width: pct(p.end - p.start) }} title={`pause ${(p.end - p.start).toFixed(2)}s${p.breath ? " · breath" : ""}${p.digital_zero ? " · digital silence" : ""}`}>
-            {p.digital_zero && <div className="absolute inset-x-0 inset-y-2" style={{ background: "repeating-linear-gradient(45deg,var(--red) 0 2px,transparent 2px 4px)", opacity: 0.8 }} />}
+          <div key={i} ref={cssVars({ "--x": pct(p.start), "--w": pct(p.end - p.start) })} className="absolute inset-y-0 left-(--x) w-(--w)" title={`pause ${(p.end - p.start).toFixed(2)}s${p.breath ? " · breath" : ""}${p.digital_zero ? " · digital silence" : ""}`}>
+            {p.digital_zero && <div className="absolute inset-x-0 inset-y-2 bg-hatch-red opacity-80" />}
             {p.breath && <div className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--green)] ring-2 ring-[var(--panel)]" />}
           </div>
         ))}
@@ -231,7 +232,7 @@ const Gauge = ({ score, color }: { score: number; color: string }) => {
     if (!arc.current) return;
     const target = len * (1 - score);
     if (reduced()) {
-      arc.current.style.strokeDashoffset = String(target);
+      arc.current.style.removeProperty("stroke-dashoffset"); // the SVG attribute already holds the final value
       return;
     }
     animate(arc.current, { strokeDashoffset: [len, target], duration: 1200, ease: "outExpo" });
@@ -258,19 +259,19 @@ const Checks = ({ report }: { report: VoiceReport }) => {
     <ul ref={list} className="space-y-1.5">
       {report.checks.map((c) => {
         const state = !c.applicable ? "n/a" : c.flag ? "flag" : "ok";
-        const color = state === "flag" ? "var(--red)" : state === "ok" ? "var(--green)" : "var(--muted)";
+        const tone = state === "flag" ? "text-red" : state === "ok" ? "text-green" : "text-muted";
         return (
           <li key={c.id} className="rounded-lg border border-white/[0.05] bg-white/[0.02]">
             <button onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id} className="w-full px-3 py-2 text-left">
               <div className="flex items-center gap-2 text-sm">
-                <span className="w-12 font-mono text-[10px] font-bold uppercase tracking-wider" style={{ color }}>
+                <span className={`w-12 font-mono text-[10px] font-bold uppercase tracking-wider ${tone}`}>
                   {state === "flag" ? "▲ flag" : state === "ok" ? "● ok" : "○ n/a"}
                 </span>
                 <span className="flex-1">{c.label}</span>
                 <span className="font-mono text-xs text-muted">{c.applicable ? Math.round(c.suspicion * 100) : "–"}</span>
               </div>
               <div className="mt-1.5 h-1.5 rounded bg-black/30">
-                <div data-bar className="h-full origin-left rounded" style={{ width: `${c.applicable ? Math.max(2, c.suspicion * 100) : 0}%`, background: c.flag ? "var(--red)" : c.suspicion > 0.25 ? "var(--amber)" : "var(--green)" }} />
+                <div data-bar ref={cssVars({ "--w": `${c.applicable ? Math.max(2, c.suspicion * 100) : 0}%` })} className={`h-full w-(--w) origin-left rounded ${c.flag ? "bg-red" : c.suspicion > 0.25 ? "bg-amber" : "bg-green"}`} />
               </div>
               <p className="mt-1.5 text-xs text-muted">{c.detail}</p>
               {open === c.id && <p className="mt-1 text-xs leading-relaxed text-[var(--text)]/80">{c.why} Weight {c.weight}.</p>}
@@ -308,7 +309,7 @@ const VoiceXRay = ({ report, title }: { report?: VoiceReport; title?: string }) 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <span className="label" id="xray-title">Voice X-ray{title ? ` · ${title}` : ""}</span>
-          <div className="mt-1 flex items-center gap-2 text-2xl font-semibold" style={{ color: v.color }}>
+          <div className={`mt-1 flex items-center gap-2 text-2xl font-semibold ${v.text}`}>
             <span aria-hidden>{v.icon}</span> {v.label}
           </div>
           {report.reason && <p className="mt-1 text-sm text-muted">{REASON[report.reason] ?? report.reason}{report.error ? `: ${report.error}` : ""}. The voice proves nothing either way; the transcript is still checked.</p>}

@@ -2,6 +2,7 @@
 
 import { animate, createTimeline, svg, spring } from "animejs";
 import { useEffect, useRef } from "react";
+import { cssVars } from "@/lib/cssVars";
 import type { Decision } from "@/lib/kinguard";
 
 // Where a value came from decides where its particle starts.
@@ -135,7 +136,7 @@ const FlowRiver = ({ decisions, killed }: { decisions: Decision[]; killed: boole
     <div className="panel relative overflow-hidden p-4">
       <div className="mb-2 flex items-center justify-between">
         <span className="label">Data-flow river · every tool call passes the Cedar gate</span>
-        <span className="label" style={{ color: killed ? "var(--red)" : "var(--green)" }}>{killed ? "frozen" : "live"}</span>
+        <span className={`label ${killed ? "text-red!" : "text-green!"}`}>{killed ? "frozen" : "live"}</span>
       </div>
       <svg viewBox="0 0 1000 360" className="h-auto w-full" role="img" aria-label="Tool calls flowing through the policy gate">
         <defs>
@@ -164,7 +165,7 @@ const FlowRiver = ({ decisions, killed }: { decisions: Decision[]; killed: boole
         {Object.entries(TARGETS).map(([k, t]) => (
           <g key={k}>
             <path id={`tgt-${k}`} d={`M ${GX} ${GY} C 640 ${GY}, 680 ${t.y}, 830 ${t.y}`} fill="none" stroke="var(--muted)" strokeOpacity="0.18" strokeWidth="2" />
-            <g id={`node-${k}`} style={{ transformOrigin: `${905}px ${t.y}px`, transformBox: "view-box" }}>
+            <g id={`node-${k}`} ref={cssVars({ "--o": `905px ${t.y}px` })} className="origin-(--o) [transform-box:view-box]">
               <rect x="830" y={t.y - 17} width="160" height="34" rx="9" fill="var(--panel)" stroke="var(--line)" />
               <text x="844" y={t.y + 4} fontSize="11" fontFamily="var(--font-geist-mono)" fill="var(--text)">{t.label}</text>
             </g>
@@ -172,9 +173,9 @@ const FlowRiver = ({ decisions, killed }: { decisions: Decision[]; killed: boole
         ))}
 
         <g ref={gate}>
-          <g id="gate-bars" style={{ transformOrigin: `${GX}px ${GY}px`, transformBox: "view-box" }}>
+          <g id="gate-bars" ref={cssVars({ "--o": `${GX}px ${GY}px` })} className="origin-(--o) [transform-box:view-box]">
             {[-14, 0, 14].map((dx) => (
-              <rect key={dx} x={GX + dx - 3} y={GY - 70} width="6" height="140" rx="3" fill="url(#gateGrad)" style={{ transformOrigin: `${GX}px ${GY}px`, transformBox: "view-box" }} />
+              <rect key={dx} x={GX + dx - 3} y={GY - 70} width="6" height="140" rx="3" fill="url(#gateGrad)" ref={cssVars({ "--o": `${GX}px ${GY}px` })} className="origin-(--o) [transform-box:view-box]" />
             ))}
           </g>
           <circle id="gate-pass" cx={GX} cy={GY} r="30" fill="var(--green)" opacity="0" filter="url(#glow)" />

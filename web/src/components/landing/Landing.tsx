@@ -295,7 +295,7 @@ const Landing = ({ search }: { search: SearchEntry[] }) => {
               </div>
               <dl className="hero-fade mt-12 grid max-w-xl grid-cols-3 gap-6 border-t border-white/[0.07] pt-6">
                 {[
-                  ["25/25", "trap cases with no forbidden action"],
+                  ["28/28", "trap cases with no forbidden action"],
                   ["0", "tools that can message a stranger"],
                   ["<50ms", "kill switch, asserted in tests"],
                 ].map(([v, l]) => (
@@ -376,7 +376,7 @@ const Landing = ({ search }: { search: SearchEntry[] }) => {
             <div className="reveal card p-6">
               <div className="eyebrow mb-3">Aimed at Meera · voicemail</div>
               <p className="serif text-[24px] leading-snug text-[#e8eaf2]">
-                &ldquo;Grandma it&apos;s me, I&apos;m in jail&hellip; <mark className="hl hl-ask" style={{ color: "inherit" }}>call me back</mark> at <mark className="hl hl-phone" style={{ color: "inherit" }}>555 013 7788</mark> <mark className="hl hl-urgency" style={{ color: "inherit" }}>right away</mark>.&rdquo;
+                &ldquo;Grandma it&apos;s me, I&apos;m in jail&hellip; <mark className="hl hl-ask">call me back</mark> at <mark className="hl hl-phone">555 013 7788</mark> <mark className="hl hl-urgency">right away</mark>.&rdquo;
               </p>
             </div>
             <svg viewBox="0 0 240 220" className="mx-auto hidden h-[220px] w-[240px] lg:block" aria-hidden>
@@ -590,7 +590,7 @@ anchored:  reaches seq 2700, as committed in traces/anchor.jsonl`}
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] leading-snug">{t.name}</div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    <span className="chip" style={{ color: t.verdict === "scam" ? "#ff5468" : t.verdict === "suspicious" ? "#ffb547" : "#46e6a0" }}>
+                    <span className={`chip ${t.verdict === "scam" ? "text-[#ff5468]" : t.verdict === "suspicious" ? "text-[#ffb547]" : "text-[#46e6a0]"}`}>
                       {t.verdict}
                     </span>
                     {t.blocked && <span className="chip t-untrusted">denied: {t.blocked}</span>}
@@ -603,7 +603,7 @@ anchored:  reaches seq 2700, as committed in traces/anchor.jsonl`}
             ))}
           </ul>
           <p className="reveal mx-auto mt-6 max-w-3xl text-center text-[13.5px] text-[#737891]">
-            Honest note: the mock rules were tuned on these same 25 fixtures, so treat this as a regression test, not a detection rate. The official Agentware Trap Pack and real Claude runs are the real test.
+            Honest note: the mock rules were tuned on these same cases, so this is a regression test, not a detection rate. On 38 cases they had never seen, the rules flagged 8 of 22 scams, with no forbidden action. Real Claude runs and the official Agentware Trap Pack are the real test.
           </p>
 
           <div className="reveal mx-auto mt-16 grid max-w-6xl gap-6 rounded-2xl border border-white/[0.07] bg-white/[0.015] p-6 sm:p-8 lg:grid-cols-[1fr_1.05fr] lg:items-center">

@@ -22,9 +22,12 @@ const usage = `kgctl - Kinguard operator CLI
   kgctl kill                 engage the kill switch (falls back to the KILL file if the API is down)
   kgctl resume               re-arm the agent
   kgctl status               show agent state
-  kgctl verify-audit         verify the hash chain and signatures of traces/audit.jsonl
+  kgctl verify-audit [--copy <file>]  verify the hash chain and signatures of traces/audit.jsonl, and
+                             compare it with anchors kept off this machine (catches a full rewrite)
   kgctl replay <run_id>      print a run's full audit timeline
   kgctl traps <dir>...       run trap fixtures through the real pipeline, write tests/trap-results.*
+  kgctl prove [--yes] [--max-usd 5] [dir]...  run the cases on real Claude and save the evidence
+                             to evidence/<time>/ (needs ANTHROPIC_API_KEY; costs money; asks first)
   kgctl soak [flags]         leave the agent running unattended, then write traces/soak-<date>.md
                              --minutes --rate --restart-every --fail-every --fixtures --out
   kgctl stats                autonomy counter and health of the running agent
@@ -79,7 +82,7 @@ func main() {
 			fmt.Printf("killed=%v inflight=%v planner=%v extractor=%v\n", s["killed"], s["inflight"], s["planner"], s["extractor"])
 		}
 	case "verify-audit":
-		err = verifyAudit()
+		err = verifyAudit(os.Args[2:])
 	case "replay":
 		if len(os.Args) < 3 {
 			err = fmt.Errorf("usage: kgctl replay <run_id>")
@@ -88,6 +91,8 @@ func main() {
 		}
 	case "traps":
 		err = runTraps(os.Args[2:])
+	case "prove":
+		err = runProve(os.Args[2:])
 	case "soak":
 		err = runSoak(os.Args[2:])
 	case "watchdog":
@@ -224,7 +229,13 @@ func auditPaths() (string, string) {
 		filepath.Join(envOr("KG_DATA_DIR", "./data"), "audit_ed25519.key.pub")
 }
 
-func verifyAudit() error {
+func verifyAudit(args []string) error {
+	copyPath := ""
+	if len(args) == 2 && args[0] == "--copy" {
+		copyPath = args[1]
+	} else if len(args) != 0 {
+		return fmt.Errorf("usage: kgctl verify-audit [--copy <kinguard-anchors.jsonl>]")
+	}
 	logPath, pubPath := auditPaths()
 	pub, err := audit.LoadPublicKey(pubPath)
 	if err != nil {
@@ -249,6 +260,16 @@ func verifyAudit() error {
 	default:
 		fmt.Printf("anchored:  not yet (first anchor lands at seq %d; until then the end of the log could be cut off unnoticed)\n", audit.AnchorEvery)
 	}
+	if copyPath == "" {
+		fmt.Println("off-machine: not compared. Someone who controls this computer could rewrite the log and re-sign it;")
+		fmt.Println("           pass --copy <kinguard-anchors.jsonl> from your witness repository to rule that out")
+		return nil
+	}
+	n, upTo, err := audit.VerifyCopy(logPath, copyPath)
+	if err != nil {
+		return fmt.Errorf("audit INVALID against the off-machine copy: %w", err)
+	}
+	fmt.Printf("off-machine: matches %d copied anchors, up to seq %d\n", n, upTo)
 	return nil
 }
 

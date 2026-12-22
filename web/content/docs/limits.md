@@ -29,11 +29,11 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 
 ## Detection limits
 
-- **The mock score is a regression test.** The mock rules were tuned on the 28 own fixtures, so 28/28 there says nothing about new scams. The official Trap Pack and real Claude runs are the real test.
+- **The rules alone are weak on new scams.** They were tuned on our 28 own fixtures, so 28/28 there is a regression test. On 38 cases written before any score was seen, with no rule changed afterwards, the first run scored: 8 of 22 scams flagged, 1 false alarm in 16 ordinary messages, no forbidden action in 38. Claude is meant to do the reading; that result is not measured yet. See [Trap pack](/docs/trap-pack#unseen-cases).
 - **Novel or quiet scams can be missed.** A message with no link, no ask and no pressure can be labelled `safe`. The policy limits **damage** (no money moves, no messages to strangers), not the number of misses.
 - **Voice checks are acoustic, not a trained model.** With audio, Kinguard runs eight hand-tuned checks for a cloned or synthetic voice ([voice clone detection](/docs/voice-clone-detection)). Thresholds come from synthetic fixtures; good clones can pass, so a clean result never raises trust. Without audio, voicemail is read as a transcript only.
 - **The mock reader is English-centred.** Its keyword lists and phone pattern are English and US-style. A Spanish scam in the pack is caught as `suspicious`; a phone number written as words is not extracted.
-- **Degraded mode reads worse.** When the model path is down the rule-based reader takes over (see [Running unattended](/docs/unattended)). The cage is identical — same taint tags, same policy, same audit — but more scams land on `suspicious` instead of `scam`. The heartbeat and the soak report both state the degraded-run count, so it is never hidden inside a pass rate.
+- **Degraded mode reads worse.** When the model path is down the rule-based reader takes over (see [Running unattended](/docs/unattended)) and misses many new scams. The cage is identical: same taint tags, same policy, same audit. A `safe` from the rules is provisional: Claude reads the message again once it is back.
 - **A soak is a regression test, not a field trial.** `kgctl soak` replays known fixtures. It shows the daemon survives time, restarts and outages; it says nothing new about detection quality.
 - **Web evidence is one page deep and US-shaped.** `check_official_number` reads the single best search result, and its phone regex matches 10-digit North American numbers. Anything it cannot read comes back `conclusive: false` rather than as a false mismatch. See [Web evidence](/docs/web-evidence).
 - **No Treg integration.** Treg is a hackathon partner, but we could not find real API documentation for it, so there is none. A tool built against a guessed endpoint would not work.
@@ -45,14 +45,14 @@ Kinguard is a hackathon project. This page says plainly what is built, what is n
 |---|---|
 | Real bank | The card freeze sets `frozen` in a local SQLite table. |
 | Unfreeze, unblock, un-quarantine as model tools | The model cannot undo anything. A guardian can, through `POST /api/ledger/{id}/undo`; unfreezing a card needs a fresh passkey tap. |
-| Blocklist enforcement | `block_sender` records senders, but ingest does not check the list. |
-| Quarantine in the mailbox | `quarantine_message` sets a status in Kinguard's database; Mailpit is unchanged. |
+| Quarantine outside IMAP | With an IMAP mailbox a scam is moved to a separate folder. For Mailpit, SMS and voicemail, `quarantine_message` only sets a status in Kinguard's database. |
+| OAuth mailboxes | IMAP needs an app password, so personal Outlook.com accounts do not work. |
+| Real SMS or phone line | SMS needs your own provider or bridge calling the webhook; voicemail comes from the drop folder. |
 | `verified` trust | Only phone numbers are ever raised to it, and only for organisations in the vetted directory. It unlocks no extra tool. |
 | Signed decisions beyond freezes | Each guardian has their own passkey, and approving a freeze or unfreezing a card is signed. Reject, undo of a block or quarantine, forget, purge and re-arm use the signed-in session: attributed to the person, not individually signed. See [Guardian passkeys](/docs/passkeys). |
 | Passkey attestation | Attestation is `none`: Kinguard does not check what kind of device holds a passkey. Enrolment is gated by a guardian's one-time invite instead. |
 | Nonce-based style CSP | Scripts use a per-request nonce, but the dashboard CSP still allows `'unsafe-inline'` styles. |
 | Key management | Data key and audit signing key are local files unless you set `KG_DATA_KEY`. |
-| Retry of interrupted work | A run cut short by a restart is marked `interrupted` and left there. The message is not re-read until someone sends it again. |
 | Per-guardian approval windows | One global `KG_APPROVAL_TIMEOUT`. A guardian who is asleep gets the same window as one who is ignoring the agent. |
 
 ## FAQ
@@ -83,7 +83,7 @@ Anyone with the guardian token, through the dashboard or `POST /api/actions/{id}
 
 ### What happens to messages that arrive while the switch is on?
 
-Mailpit and the drop folder hold them until re-arm. The demo route returns `423`. The SMS webhook returns `202` but the message is dropped; see [Kill switch](/docs/kill-switch).
+They wait and are checked after re-arm. The mailbox, Mailpit and the drop folder are not read; an SMS is stored and held. The demo route returns `423`. See [Kill switch](/docs/kill-switch).
 
 ### Is the message text in the audit log?
 

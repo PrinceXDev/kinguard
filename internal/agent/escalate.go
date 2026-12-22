@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,7 +144,10 @@ const deliverTimeout = 10 * time.Second
 // digests). With approvalFor set, it attaches Approve/Reject buttons when the
 // notifier supports them.
 func (a *Agent) deliver(m *family.Member, text, approvalFor string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), deliverTimeout)
+	ctx, cancel, err := a.rc.Bind(deliverTimeout)
+	if err != nil {
+		return "", err
+	}
 	defer cancel()
 	if asker, ok := a.notifier.(tools.ApprovalAsker); ok && approvalFor != "" {
 		signed := a.PasskeysRequired()

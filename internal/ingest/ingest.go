@@ -29,6 +29,18 @@ type Handler interface {
 	Handle(m extract.Message) (agent.Outcome, error)
 }
 
+// Processor runs a message that is already stored.
+type Processor interface {
+	Process(m extract.Message) (agent.Outcome, error)
+}
+
+type accepted struct{ p Processor }
+
+func (a accepted) Handle(m extract.Message) (agent.Outcome, error) { return a.p.Process(m) }
+
+// DispatchAccepted is Dispatch for a message the channel already stored.
+func DispatchAccepted(p Processor, m extract.Message) { Dispatch(accepted{p}, m, nil) }
+
 // Dispatch runs a message in the background and logs the outcome.
 func Dispatch(h Handler, m extract.Message, wg *sync.WaitGroup) {
 	if wg != nil {

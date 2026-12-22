@@ -95,7 +95,7 @@ const VoicePage = () => {
           <Link href="/docs/voice-clone-detection" className="rounded-md px-3 py-1.5 text-muted hover:bg-white/5">How it works</Link>
         </nav>
         <div className="flex items-center gap-2">
-          <span className="rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-widest" style={{ background: state.killed ? "rgba(255,90,106,0.15)" : "rgba(79,240,160,0.12)", color: state.killed ? "var(--red)" : "var(--green)" }}>
+          <span className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold tracking-widest ${state.killed ? "bg-red/15 text-red" : "bg-green/12 text-green"}`}>
             {state.killed ? "■ KILLED" : connected ? "● ARMED" : "○ OFFLINE"}
           </span>
           {!state.killed && (

@@ -2,12 +2,13 @@
 
 import { animate, spring } from "animejs";
 import { useEffect, useRef, useState } from "react";
+import { cssVars } from "@/lib/cssVars";
 import { DEMO_MESSAGES } from "@/lib/demo";
 import { onKill } from "@/lib/killbus";
 import { simulate, type SimResult } from "@/lib/sim";
 
 type Item = { key: number; msg: (typeof DEMO_MESSAGES)[number]; res: SimResult; done: boolean };
-const COLOR = { safe: "#46e6a0", suspicious: "#ffb547", scam: "#ff5468" } as const;
+const COLOR = { safe: "text-[#46e6a0]", suspicious: "text-[#ffb547]", scam: "text-[#ff5468]" } as const;
 const ICON = { email: "✉", voicemail: "☏", sms: "✆" } as Record<string, string>;
 const RESULTS = DEMO_MESSAGES.map((m) => simulate({ channel: m.channel as "email", from: m.from, subject: m.subject, body: m.body }));
 
@@ -18,7 +19,7 @@ const Body = ({ r, on }: { r: SimResult; on: boolean }) => {
     if (s.start < at) return;
     parts.push(r.text.slice(at, s.start));
     parts.push(
-      <mark key={i} className={`hl hl-${s.kind} ${on ? "" : "hl-off"}`} style={{ color: "inherit", transitionDelay: `${i * 90}ms` }}>
+      <mark key={i} ref={cssVars({ "--hl-delay": `${i * 90}ms` })} className={`hl hl-${s.kind} ${on ? "" : "hl-off"}`}>
         {r.text.slice(s.start, s.end)}
       </mark>,
     );
@@ -96,7 +97,7 @@ const HeroInbox = () => {
             const expanded = idx === 0;
             return (
               <li key={it.key} data-fresh={expanded && it.done} className={`relative overflow-hidden rounded-2xl border p-3.5 transition-colors duration-500 ${it.done && label === "scam" ? "border-[#ff5468]/35 bg-[#ff5468]/[0.05]" : it.done && label === "suspicious" ? "border-[#ffb547]/30 bg-[#ffb547]/[0.04]" : "border-white/[0.07] bg-white/[0.02]"}`}>
-                {expanded && <div className="scan" style={{ top: -70 }} />}
+                {expanded && <div className="scan" />}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/[0.06] text-[13px]" aria-hidden>{ICON[it.msg.channel]}</span>
@@ -106,7 +107,7 @@ const HeroInbox = () => {
                     </div>
                   </div>
                   {it.done ? (
-                    <span className="stamp shrink-0 !text-[10px] !tracking-[0.14em]" style={{ color: COLOR[label], transform: "rotate(-4deg)" }}>
+                    <span className={`stamp shrink-0 [transform:rotate(-4deg)] !text-[10px] !tracking-[0.14em] ${COLOR[label]}`}>
                       {label.toUpperCase()}
                     </span>
                   ) : (

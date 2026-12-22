@@ -80,6 +80,15 @@ type Config struct {
 	WitnessTSAURL  string
 	WitnessEvery   int
 
+	// IMAP: a real mailbox to watch. Off unless IMAPAddr is set.
+	IMAPAddr       string
+	IMAPUser       string
+	IMAPPassword   string
+	IMAPFolder     string
+	IMAPQuarantine string
+	IMAPPoll       time.Duration
+	IMAPInsecure   bool // no TLS; refused for anything but this machine
+
 	// Partner APIs. Keenable works without a key through its public endpoint,
 	// which is what lets a judge run the real web check with no signup.
 	KeenableKey string
@@ -188,9 +197,28 @@ func Load() (*Config, error) {
 		WitnessTSAURL:         os.Getenv("KG_WITNESS_TSA_URL"),
 		WitnessEvery:          envInt("KG_WITNESS_EVERY", 1),
 
+		IMAPAddr:       env("KG_IMAP_ADDR", ""),
+		IMAPUser:       env("KG_IMAP_USER", ""),
+		IMAPPassword:   os.Getenv("KG_IMAP_PASSWORD"),
+		IMAPFolder:     env("KG_IMAP_FOLDER", "INBOX"),
+		IMAPQuarantine: env("KG_IMAP_QUARANTINE", "Kinguard Quarantine"),
+		IMAPPoll:       envDur("KG_IMAP_POLL", 15*time.Second),
+		IMAPInsecure:   flag("KG_IMAP_INSECURE"),
+
 		KeenableKey: os.Getenv("KEENABLE_API_KEY"),
 		AktaKey:     os.Getenv("AKTA_API_KEY"),
 		AppName:     env("KG_APP_NAME", "Kinguard"),
+	}
+	if c.IMAPAddr != "" {
+		if c.IMAPUser == "" || c.IMAPPassword == "" {
+			return nil, errors.New("KG_IMAP_ADDR is set, so KG_IMAP_USER and KG_IMAP_PASSWORD are needed too")
+		}
+		if !strings.Contains(c.IMAPAddr, ":") {
+			c.IMAPAddr += ":993"
+		}
+		if strings.EqualFold(c.IMAPFolder, c.IMAPQuarantine) {
+			return nil, errors.New("KG_IMAP_QUARANTINE must be a different folder from KG_IMAP_FOLDER")
+		}
 	}
 	c.PasskeyOrigins = []string{c.WebOrigin}
 	if v := strings.TrimSpace(os.Getenv("KG_PASSKEY_ORIGINS")); v != "" {

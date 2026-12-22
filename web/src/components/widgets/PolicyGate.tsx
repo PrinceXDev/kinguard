@@ -116,7 +116,7 @@ const PolicyGate = ({ autoplay = true }: { autoplay?: boolean }) => {
   const ruleShown = outcome?.rule ?? (killed ? "kill-switch" : active.rule);
 
   return (
-    <div ref={root} className="grid grid-cols-1 gap-px bg-white/[0.06] lg:grid-cols-[1.35fr_1fr] [&>*]:min-w-0" style={{ color: "#e8eaf2" }}>
+    <div ref={root} className="grid grid-cols-1 gap-px bg-white/[0.06] text-[#e8eaf2] lg:grid-cols-[1.35fr_1fr] [&>*]:min-w-0">
       <div className="bg-[#08090f] p-4 sm:p-5">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tool call scenarios">
           {SCENARIOS.map((s) => (
@@ -176,19 +176,19 @@ const PolicyGate = ({ autoplay = true }: { autoplay?: boolean }) => {
             {TOOLS.map((t) => (
               <g key={t.id}>
                 {[-8, -2.5, 3, 8.5].map((dx) => (
-                  <rect key={dx} className="pg-bar" x={GX + dx - 1} y={t.y - 18} width="2" height="36" rx="1" fill={t.id === active.tool ? "#ff5468" : "rgba(255,255,255,.12)"} style={{ transformBox: "fill-box", transformOrigin: "50% 0%" }} />
+                  <rect key={dx} className="pg-bar origin-top [transform-box:fill-box]" x={GX + dx - 1} y={t.y - 18} width="2" height="36" rx="1" fill={t.id === active.tool ? "#ff5468" : "rgba(255,255,255,.12)"} />
                 ))}
               </g>
             ))}
             <text x={GX} y="10" textAnchor="middle" fill="#8b7cff" fontSize="9.5" fontFamily="var(--font-geist-mono)" letterSpacing="1.5">CEDAR GATE</text>
           </g>
           {TOOLS.map((t) => (
-            <g key={t.id} id={`pg-tool-${t.id}`} style={{ transformBox: "fill-box", transformOrigin: "center" }}>
+            <g key={t.id} id={`pg-tool-${t.id}`} className="origin-center [transform-box:fill-box]">
               <rect x="500" y={t.y - 17} width="134" height="34" rx="9" fill="#0e1018" stroke={active.tool === t.id && outcome ? (outcome.allow ? "#46e6a0" : "rgba(255,84,104,.5)") : "rgba(255,255,255,.1)"} />
               <text x="512" y={t.y + 4} fill={t.id === "unblock_all_senders" ? "#737891" : "#e8eaf2"} fontSize="10.5" fontFamily="var(--font-geist-mono)">{t.id}</text>
             </g>
           ))}
-          <circle id="pg-dot" r="6" cx="0" cy="0" fill="#ff5468" opacity="0" filter="url(#pg-glow)" style={{ transformBox: "fill-box", transformOrigin: "center" }} />
+          <circle id="pg-dot" r="6" cx="0" cy="0" fill="#ff5468" opacity="0" filter="url(#pg-glow)" className="origin-center [transform-box:fill-box]" />
         </svg>
 
         <div className="mt-3 flex min-h-[64px] flex-col gap-1 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3" aria-live="polite">

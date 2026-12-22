@@ -78,7 +78,10 @@ func (a *Agent) AnswerCheck(checkID, answer, by string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel, err := a.rc.Bind(30 * time.Second)
+	if err != nil {
+		return err
+	}
 	defer cancel()
 	env := a.followupEnv(ctx, runID, extract.Message{ID: cp.MessageID, Channel: channel, From: sender})
 	guardian := "$family." + guardianKey(env)

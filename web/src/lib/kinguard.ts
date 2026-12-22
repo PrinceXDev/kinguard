@@ -569,7 +569,7 @@ const streamEvents = async (
 
 // ---- live state hook ----------------------------------------------------------
 
-export type AgentInfo = { parent_name: string; planner: string; extractor: string; mock: boolean; policy: string; family: { Key: string; Name: string; Role: string }[] };
+export type AgentInfo = { parent_name: string; planner: string; extractor: string; mock: boolean; policy: string; family: { Key: string; Name: string; Role: string }[]; audit_copy?: boolean; mailbox?: { connected: boolean; error?: string } };
 
 export const useKinguard = () => {
   const [state, dispatch] = useReducer(reducer, empty);
@@ -642,4 +642,6 @@ export const useKinguard = () => {
 };
 
 export const verdictColor: Record<string, string> = { scam: "var(--red)", suspicious: "var(--amber)", safe: "var(--green)" };
+// The same colours as Tailwind classes, for text rather than SVG strokes.
+export const verdictText: Record<string, string> = { scam: "text-red", suspicious: "text-amber", safe: "text-green" };
 export const trustColor: Record<Trust, string> = { untrusted: "var(--red)", verified: "var(--blue)", trusted: "var(--green)" };

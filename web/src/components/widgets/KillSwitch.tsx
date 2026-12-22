@@ -95,7 +95,7 @@ const KillSwitch = () => {
                 {killed && <span className="font-mono text-[10.5px] text-[#ff5468]">✕ cancelled</span>}
               </div>
               <span className="absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.04]">
-                <span ref={(el) => { bars.current[i] = el; }} className={`block h-full ${killed ? "bg-[#ff5468]" : "bg-gradient-to-r from-[#8b7cff] to-[#46e6a0]"}`} style={{ width: "4%" }} />
+                <span ref={(el) => { bars.current[i] = el; }} className={`block h-full w-[4%] ${killed ? "bg-[#ff5468]" : "bg-gradient-to-r from-[#8b7cff] to-[#46e6a0]"}`} />
               </span>
             </li>
           ))}
@@ -114,18 +114,14 @@ const KillSwitch = () => {
             onClick={() => (killed ? rearm() : kill())}
             aria-pressed={killed}
             aria-label={killed ? "Re-arm the agent" : "Engage the kill switch"}
-            className="relative grid h-36 w-36 place-items-center rounded-full font-mono text-[13px] font-bold tracking-[0.2em] transition-transform active:scale-95"
-            style={{
-              background: killed ? "radial-gradient(circle at 50% 35%, #2a2d3a, #12131a)" : "radial-gradient(circle at 50% 30%, #ff7a88, #d81f3a 60%, #8d0f22)",
-              boxShadow: killed ? "inset 0 0 0 2px rgba(255,255,255,.12)" : "0 20px 60px -10px rgba(255,60,80,.7), inset 0 -6px 14px rgba(0,0,0,.35), inset 0 2px 0 rgba(255,255,255,.35)",
-            }}
+            className={`relative grid h-36 w-36 place-items-center rounded-full font-mono text-[13px] font-bold tracking-[0.2em] transition-transform active:scale-95 ${killed ? "bg-[radial-gradient(circle_at_50%_35%,#2a2d3a,#12131a)] [box-shadow:inset_0_0_0_2px_rgba(255,255,255,.12)]" : "bg-[radial-gradient(circle_at_50%_30%,#ff7a88,#d81f3a_60%,#8d0f22)] [box-shadow:0_20px_60px_-10px_rgba(255,60,80,.7),inset_0_-6px_14px_rgba(0,0,0,.35),inset_0_2px_0_rgba(255,255,255,.35)]"}`}
           >
             {killed ? "RE-ARM" : "KILL"}
           </button>
         </div>
         <div className="grid w-full grid-cols-2 gap-2 text-center">
           <div className="rounded-xl border border-white/[0.08] p-3">
-            <div className="font-mono text-2xl tabular-nums" style={{ color: killed ? "#ff5468" : "#e8eaf2" }}>{pending}</div>
+            <div className={`font-mono text-2xl tabular-nums ${killed ? "text-[#ff5468]" : "text-[#e8eaf2]"}`}>{pending}</div>
             <div className="eyebrow mt-0.5 !text-[9.5px]">pending actions</div>
           </div>
           <div className="rounded-xl border border-white/[0.08] p-3">
