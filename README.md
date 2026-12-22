@@ -165,7 +165,7 @@ Detectors lose accuracy outside the lab, so Kinguard is built for the miss: veri
 
 ## Quick start
 
-Requirements: Go 1.26.11+ (as pinned in `go.mod`; older Go 1.26 releases have standard-library vulnerabilities), Node 22+. Docker is optional (for the Mailpit email sandbox).
+Requirements: Go 1.26.12+ (as pinned in `go.mod`; older Go 1.26 releases have standard-library vulnerabilities), Node 22+. Docker is optional (for the Mailpit email sandbox).
 
 <details open>
 <summary><b>Free mock mode ($0, no API key)</b></summary>

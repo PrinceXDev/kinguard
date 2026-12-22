@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kinguard/kinguard/internal/app"
 	"github.com/kinguard/kinguard/internal/config"
@@ -59,8 +60,13 @@ func TestSMSDuringKillIsNotLost(t *testing.T) {
 	if w := post(); !strings.Contains(w.Body.String(), `"duplicate":true`) {
 		t.Fatalf("provider retry was not recognised: %s", w.Body)
 	}
+	// The webhook answers before its background worker holds the message.
+	for deadline := time.Now().Add(10 * time.Second); a.Store.HeldCount() != 1; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("message was never held")
+		}
+	}
 	a.RC.Resume()
-	a.Recover() // the background hold may still be in flight; boot recovery covers both cases
 	a.Agent.CatchUp(true)
 	rs, _ := a.Store.ListRuns(10)
 	if len(rs) != 1 || rs[0].Verdict == "" {
